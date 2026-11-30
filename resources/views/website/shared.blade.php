@@ -56,6 +56,12 @@
                 {{-- RIGHT: the same hoardings on the map --}}
                 <div class="col-lg-6 col-md-6 col-sm-12">
                     <div id="sharedMap"></div>
+                    @php $noPin = $mediaList->count() - $mapMedia->count(); @endphp
+                    @if ($noPin > 0)
+                        <p style="margin:8px 2px 0;font-size:13px;color:#64748B">
+                            <i class="fas fa-info-circle"></i>
+                            {{ $noPin }} {{ $noPin === 1 ? 'hoarding in this list has' : 'hoardings in this list have' }} no map location yet, so {{ $noPin === 1 ? 'it is' : 'they are' }} not shown on the map.</p>
+                    @endif
                 </div>
 
             </div>
@@ -108,20 +114,24 @@
             const detailsBase = "{{ url('/media-details') }}";
                         const bounds = [];
 
+            // Hoardings at the same spot would sit exactly on top of each other and look like
+            // one pin: group them (same place to ~1 m) into one numbered pin listing all of them.
+            const groups = {};
             points.forEach(function (m) {
                 const lat = parseFloat(m.latitude);
                 const lng = parseFloat(m.longitude);
                 if (isNaN(lat) || isNaN(lng)) return;
+                const key = lat.toFixed(5) + ',' + lng.toFixed(5);
+                (groups[key] = groups[key] || { lat: lat, lng: lng, items: [] }).items.push(m);
+            });
 
+            function card(m) {
                 // Same fallback the result cards use: media_title is optional
                 // outside Hoardings/Billboards, so the category stands in.
                 const title = [m.media_title || m.category_name || '', m.area_name || '']
                     .filter(Boolean).join(' ');
-
                 const price = '₹ ' + Number(m.price || 0).toLocaleString('en-IN');
-
-                const popup =
-                    '<div style="min-width:170px;font-family:Montserrat,sans-serif;">' +
+                return '<div style="min-width:170px;font-family:Montserrat,sans-serif;">' +
                     (m.first_image
                         ? '<img src="' + m.first_image_url +
                           '" style="width:100%;height:90px;object-fit:cover;border-radius:8px;margin-bottom:6px;">'
@@ -133,9 +143,29 @@
                     'border-radius:20px;text-align:center;font-size:11px;font-weight:600;text-decoration:none;">' +
                     'View Details</a>' +
                     '</div>';
+            }
 
-                L.marker([lat, lng]).addTo(map).bindPopup(popup);
-                bounds.push([lat, lng]);
+            Object.keys(groups).forEach(function (key) {
+                const g = groups[key];
+                let marker;
+                if (g.items.length === 1) {
+                    marker = L.marker([g.lat, g.lng]).bindPopup(card(g.items[0]));
+                } else {
+                    const icon = L.divIcon({
+                        className: '',
+                        html: '<div style="width:34px;height:34px;border-radius:50%;background:#F97316;color:#fff;border:3px solid #fff;' +
+                              'box-shadow:0 2px 6px rgba(0,0,0,.35);display:grid;place-items:center;font:700 14px Montserrat,sans-serif;">' +
+                              g.items.length + '</div>',
+                        iconSize: [34, 34], iconAnchor: [17, 17], popupAnchor: [0, -16]
+                    });
+                    const list = g.items.map(card).join('<hr style="margin:10px 0;border:0;border-top:1px solid #E5E7EB;">');
+                    marker = L.marker([g.lat, g.lng], { icon: icon, title: g.items.length + ' hoardings at this spot' })
+                        .bindPopup('<div style="font:700 12px Montserrat,sans-serif;color:#64748B;margin-bottom:8px;">' +
+                                   g.items.length + ' hoardings at this spot</div>' +
+                                   '<div style="max-height:300px;overflow-y:auto;padding-right:4px;">' + list + '</div>');
+                }
+                marker.addTo(map);
+                bounds.push([g.lat, g.lng]);
             });
 
             // Frame the shortlist rather than the country. A single pin would

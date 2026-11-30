@@ -65,6 +65,17 @@
         }
 
 
+        /* Chosen photos: size under each, × to remove, red when over 600 KB. */
+        .pick-tile { position: relative; width: 104px; flex-shrink: 0; }
+        .pick-tile img { width: 104px; height: 88px; object-fit: cover; border-radius: 6px; border: 2px solid #E2E8F0; display: block; }
+        .pick-tile.too-big img { border-color: #DC2626; }
+        .pick-tile .pick-size { font-size: 11px; color: #475569; margin-top: 2px; line-height: 1.2; }
+        .pick-tile.too-big .pick-size { color: #B91C1C; font-weight: 600; }
+        .pick-tile .pick-remove { position: absolute; top: -7px; right: -7px; width: 24px; height: 24px; border-radius: 50%;
+            border: 0; background: #DC2626; color: #fff; font-size: 15px; line-height: 24px; text-align: center; cursor: pointer; padding: 0;
+            box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+        .pick-tile .pick-remove:focus-visible { outline: 2px solid #F97316; outline-offset: 2px; }
+
         .preview-img-box img {
             width: 100%;
             height: 100%;
@@ -528,10 +539,9 @@
                         <label>Images <small>(image size must be less then 600kb)</small><span
                                 class="text-danger">*</span></label>
 
-                        <input type="file" name="images[]" id="images" multiple
-                            class="form-control
-                             accept="image/jpeg,image/png,image/webp"
-                            @error('images') is-invalid @enderror @error('images.*') is-invalid @enderror">
+                        <input type="file" name="images[]" id="images" multiple accept="image/jpeg,image/png,image/webp"
+                            class="form-control @error('images') is-invalid @enderror @error('images.*') is-invalid @enderror">
+                        <small class="text-muted d-block mt-1">Up to 10 photos. Remove one with × and pick again to replace it.</small>
                         {{-- <small>
                             Upload Images (500×600 px)
                         </small> --}}
@@ -778,34 +788,51 @@
     <script>
         $(document).ready(function() {
 
-            $('#images').on('change', function() {
+            // Chosen photos are kept in a list (not replaced on each pick), shown with their size
+            // and an × to remove one, so a photo over 600 KB can be swapped without starting again.
+            const MAX_FILES = 10, MAX_BYTES = 600 * 1024;
+            const input = document.getElementById('images');
+            let picked = [];
 
-                $('#imagePreview').empty(); // clear previous previews
+            function sizeLabel(b) { return b >= 1024 * 1024 ? (b / 1024 / 1024).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB'; }
 
-                let files = this.files;
+            function sync() {
+                const dt = new DataTransfer();
+                picked.forEach(f => dt.items.add(f));
+                input.files = dt.files;                                   // what the form sends
+                const box = document.getElementById('imagePreview');
+                box.innerHTML = '';
+                picked.forEach(function (file, i) {
+                    const big = file.size > MAX_BYTES;
+                    const tile = document.createElement('div');
+                    tile.className = 'pick-tile' + (big ? ' too-big' : '');
+                    const img = document.createElement('img');
+                    img.alt = file.name;
+                    img.src = URL.createObjectURL(file);
+                    img.onload = () => URL.revokeObjectURL(img.src);
+                    const size = document.createElement('div');
+                    size.className = 'pick-size';
+                    size.textContent = big ? sizeLabel(file.size) + ' · too large – remove' : sizeLabel(file.size);
+                    const x = document.createElement('button');
+                    x.type = 'button';
+                    x.className = 'pick-remove';
+                    x.setAttribute('aria-label', 'Remove ' + file.name);
+                    x.innerHTML = '&times;';
+                    x.addEventListener('click', function () { picked.splice(i, 1); sync(); });
+                    tile.append(img, size, x);
+                    box.appendChild(tile);
+                });
+                // Re-check the field so its message (too large / required) matches what is left.
+                if (window.jQuery && $('#mediaForm').data('validator')) $('#images').valid();
+            }
 
-                if (files.length > 0) {
-
-                    $.each(files, function(index, file) {
-
-                        if (!file.type.startsWith('image/')) return;
-
-                        let reader = new FileReader();
-
-                        reader.onload = function(e) {
-                            $('#imagePreview').append(`
-                        <div class="me-2 mb-2 border rounded">
-                            <img src="${e.target.result}"
-                                 width="100"
-                                 height="100"
-                                 style="object-fit:cover;">
-                        </div>
-                    `);
-                        };
-
-                        reader.readAsDataURL(file);
-                    });
-                }
+            input.addEventListener('change', function () {
+                const added = Array.from(this.files).filter(f => f.type.startsWith('image/'));
+                added.forEach(function (f) {
+                    const dup = picked.some(p => p.name === f.name && p.size === f.size && p.lastModified === f.lastModified);
+                    if (!dup && picked.length < MAX_FILES) picked.push(f);
+                });
+                sync();
             });
 
         });

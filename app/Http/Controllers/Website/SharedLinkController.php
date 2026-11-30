@@ -216,8 +216,9 @@ class SharedLinkController extends Controller
         $mediaList = $this->homeService->getMediaByIds($mediaIds, $filters);
 
         // The map plots exactly what the list shows.
+        // 0 / 0 means "no location", not a point in the ocean off Africa.
         $mapMedia = $mediaList->filter(
-            fn($m) => !empty($m->latitude) && !empty($m->longitude)
+            fn($m) => (float) $m->latitude != 0 && (float) $m->longitude != 0
         )->values();
 
         return view('website.shared', [

@@ -225,4 +225,28 @@
             @endif
         </div>
     </div>
+    {{-- Vendor filter with a search box (same Select2 as Operations). Apply Filters still runs the search. --}}
+    <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+    <style>
+        #f-vendor + .select2-container { width: 100% !important; }
+        #f-vendor + .select2-container .select2-selection--single { height: calc(1.5em + .75rem + 2px); min-height: 38px; border: 1px solid #CED4DA; border-radius: 4px; }
+        #f-vendor + .select2-container .select2-selection--single .select2-selection__rendered { line-height: 36px; padding-left: 12px; }
+        #f-vendor + .select2-container .select2-selection--single .select2-selection__arrow { height: 36px; }
+        .select2-search--dropdown .select2-search__field { border-radius: 6px; padding: 6px 8px; }
+        .select2-results__option--highlighted[aria-selected], .select2-results__option--highlighted.select2-results__option--selectable { background: #00929c !important; }
+    </style>
+    <script>
+        $(function () {
+            $('#f-vendor').select2({
+                width: '100%',
+                placeholder: 'All vendors',
+                language: { noResults: function () { return 'No vendor found'; } }
+            });
+            // Typing goes straight into the search box when the list opens.
+            $('#f-vendor').on('select2:open', function () {
+                setTimeout(function () { const f = document.querySelector('.select2-container--open .select2-search__field'); if (f) f.focus(); }, 0);
+            });
+        });
+    </script>
 @endsection

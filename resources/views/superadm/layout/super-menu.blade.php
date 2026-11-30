@@ -81,6 +81,24 @@
         flex: 0 0 auto;
     }
 
+    /* Submenu entries (Master, Vendors, Reports): icon, then a label that wraps instead of being cut off. */
+    .sidebar-nav #sidebarnav .submenu li > a {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        white-space: normal;
+        line-height: 1.3;
+    }
+
+    .sidebar-nav #sidebarnav .submenu li > a > i {
+        flex: 0 0 auto;
+    }
+
+    .sidebar-nav #sidebarnav .submenu li > a > span {
+        white-space: normal;
+        min-width: 0;
+    }
+
     .nav-item.has-sub .submenu {
         display: none;
     }
@@ -112,8 +130,7 @@
                 request()->is('radius/*') ||
                 request()->is('areatype/*') ||
                 request()->is('landmark/*') ||
-                request()->is('highway/*') ||
-                request()->is('vendor/*');
+                request()->is('highway/*');
         @endphp
 
         <li class="nav-item has-sub {{ $masterRoutes ? 'active open' : '' }}">
@@ -186,20 +203,7 @@
                         <span>Radius</span>
                     </a>
                 </li>
-                <li
-                    class="{{ request()->is('vendor/list') || request()->is('vendor/add') || request()->is('vendor/edit/*') ? 'active' : '' }}">
-                    <a href="{{ route('vendor.list') }}">
-                        <i class="mdi mdi-store"></i>
-                        <span>Vendor</span>
-                    </a>
-                </li>
             </ul>
-        </li>
-        <li class="nav-item {{ request()->routeIs('admin.vendor.inventory') ? 'active' : '' }}">
-            <a href="{{ route('admin.vendor.inventory') }}">
-                <i class="mdi mdi-account-key"></i>
-                <span>Vendor Inventory &amp; Access</span>
-            </a>
         </li>
         <li
             class="nav-item {{ request()->is('media/list') || request()->is('media/add') || request()->is('media/edit/*') ? 'active' : '' }}">
@@ -214,38 +218,43 @@
                 <span>Import &amp; Export</span>
             </a>
         </li>
+        {{-- ================= VENDORS: everything about vendors in one group ================= --}}
         @php
-            // Vendor Inventory Management (vendor panel) — Super Admin side.
             $vpPending = \Illuminate\Support\Facades\DB::table('media_management')
                 ->where('is_deleted', 0)->where('approval_status', 'pending')->count();
+            $vpNewEnquiries = \App\Models\VendorEnquiry::where('status', 'new')->count();
+            $vendorRoutes = request()->is('vendor/*') || request()->routeIs('admin.vendor.*');
             // Vendor notifications are shown on the top bell (layout/master), not here.
         @endphp
-        <li class="nav-item {{ request()->routeIs('admin.vendor.approvals*') ? 'active' : '' }}">
-            <a href="{{ route('admin.vendor.approvals') }}">
-                <i class="mdi mdi-check-decagram"></i>
-                <span>Vendor Approvals</span>
-                @if ($vpPending)<span class="badge badge-warning ml-1">{{ $vpPending }}</span>@endif
+        <li class="nav-item has-sub {{ $vendorRoutes ? 'active open' : '' }}">
+            <a href="javascript:void(0)" class="has-sub-toggle">
+                <i class="mdi mdi-store"></i>
+                <span>Vendors</span>
+                @if ($vpPending + $vpNewEnquiries)<span class="badge badge-warning ml-1" title="Waiting: approvals and new enquiries">{{ $vpPending + $vpNewEnquiries }}</span>@endif
+                <i class="mdi mdi-chevron-down float-end"></i>
             </a>
-        </li>
-        <li class="nav-item {{ request()->routeIs('admin.vendor.activity') ? 'active' : '' }}">
-            <a href="{{ route('admin.vendor.activity') }}">
-                <i class="mdi mdi-history"></i>
-                <span>Vendor Activity Log</span>
-            </a>
-        </li>
-        <li class="nav-item {{ request()->routeIs('admin.vendor.operations*') ? 'active' : '' }}">
-            <a href="{{ route('admin.vendor.operations') }}">
-                <i class="mdi mdi-camera-outline"></i>
-                <span>Operations</span>
-            </a>
-        </li>
-        @php $vpNewEnquiries = \App\Models\VendorEnquiry::where('status', 'new')->count(); @endphp
-        <li class="nav-item {{ request()->routeIs('admin.vendor.enquiries') ? 'active' : '' }}">
-            <a href="{{ route('admin.vendor.enquiries') }}">
-                <i class="mdi mdi-email-multiple-outline"></i>
-                <span>Vendor Enquiries</span>
-                @if ($vpNewEnquiries)<span class="badge badge-warning ml-1">{{ $vpNewEnquiries }}</span>@endif
-            </a>
+            <ul class="submenu">
+                <li class="{{ request()->is('vendor/list') || request()->is('vendor/add') || request()->is('vendor/edit/*') ? 'active' : '' }}">
+                    <a href="{{ route('vendor.list') }}"><i class="mdi mdi-store"></i><span>Vendor List</span></a>
+                </li>
+                <li class="{{ request()->routeIs('admin.vendor.inventory') ? 'active' : '' }}">
+                    <a href="{{ route('admin.vendor.inventory') }}"><i class="mdi mdi-account-key"></i><span>Vendor Inventory &amp; Access</span></a>
+                </li>
+                <li class="{{ request()->routeIs('admin.vendor.approvals*') ? 'active' : '' }}">
+                    <a href="{{ route('admin.vendor.approvals') }}"><i class="mdi mdi-check-decagram"></i><span>Vendor Approvals</span>
+                        @if ($vpPending)<span class="badge badge-warning ml-1">{{ $vpPending }}</span>@endif</a>
+                </li>
+                <li class="{{ request()->routeIs('admin.vendor.activity') ? 'active' : '' }}">
+                    <a href="{{ route('admin.vendor.activity') }}"><i class="mdi mdi-history"></i><span>Vendor Activity Log</span></a>
+                </li>
+                <li class="{{ request()->routeIs('admin.vendor.operations*') ? 'active' : '' }}">
+                    <a href="{{ route('admin.vendor.operations') }}"><i class="mdi mdi-camera-outline"></i><span>Operations</span></a>
+                </li>
+                <li class="{{ request()->routeIs('admin.vendor.enquiries') ? 'active' : '' }}">
+                    <a href="{{ route('admin.vendor.enquiries') }}"><i class="mdi mdi-email-multiple-outline"></i><span>Vendor Enquiries</span>
+                        @if ($vpNewEnquiries)<span class="badge badge-warning ml-1">{{ $vpNewEnquiries }}</span>@endif</a>
+                </li>
+            </ul>
         </li>
         <li class="nav-item {{ request()->routeIs('media.insights.usage') ? 'active' : '' }}">
             <a href="{{ route('media.insights.usage') }}">
