@@ -4,11 +4,6 @@
 @section('heading', 'Enquiries')
 @php $vendorSlug = auth('vendor')->user()->slug; @endphp
 
-@section('actions')
-    <a href="{{ route('vendor-site.contact', $vendorSlug) }}" target="_blank" rel="noopener" class="vp-btn vp-btn-g">
-        <i class="fa-solid fa-arrow-up-right-from-square"></i>View Contact Page</a>
-@endsection
-
 @section('content')
     @php
         use App\Models\VendorEnquiry;

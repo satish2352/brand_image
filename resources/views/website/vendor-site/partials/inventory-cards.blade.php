@@ -26,7 +26,7 @@
                 <div class="vs-ph" style="height:100%">No photo yet</div>
             @endif
             <span class="vs-ribbon {{ strlen($m->availability['label']) > 10 ? 'is-long' : '' }}" style="background:{{ $ribbon[$st] ?? '#0F172A' }}">{{ $m->availability['label'] }}</span>
-            @if ($panoramaUrl)<span class="vs-360-badge" title="360° view available"><i class="fa-solid fa-street-view" aria-hidden="true"></i> 360°</span>@endif
+            {{-- No 360° badge on the photo: the "360° View" link below in the card already offers it. --}}
         </div>
         <div class="vs-item-body">
             <h3 class="vs-item-title"><a href="{{ $detailsUrl }}" title="{{ $m->media_title }}">{{ $m->media_title ?: $m->category_name }}</a></h3>

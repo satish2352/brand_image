@@ -480,6 +480,12 @@ class VendorSiteController extends Controller
             'message.regex'     => 'Please write your message in words.',
         ]);
 
+        // "I'm not a robot": the same Google reCAPTCHA as the main site's Contact Us
+        // (on when RECAPTCHA_ENABLED=true; checked with Google, not just the tick box).
+        if ($captchaError = \App\Support\Recaptcha::error($request)) {
+            return back()->withInput()->withErrors([\App\Support\Recaptcha::FIELD => $captchaError]);
+        }
+
         // At most 5 sent enquiries per visitor per vendor in 10 minutes.
         $limitKey = 'vendor-enquiry:' . $vendor->id . ':' . $request->ip();
         if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($limitKey, 5)) {

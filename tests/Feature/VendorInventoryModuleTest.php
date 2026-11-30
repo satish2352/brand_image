@@ -689,6 +689,31 @@ class VendorInventoryModuleTest extends TestCase
         $this->asVendor()->get(route('vendor.website'))->assertOk()->assertSee('Replace file (optional)');
     }
 
+    public function test_contact_form_asks_for_the_captcha_when_it_is_switched_on(): void
+    {
+        $contact = route('vendor-site.contact', $this->vendor->slug);
+        $valid = ['name' => 'Asha Rao', 'email' => 'asha@example.test', 'mobile' => '9876543210', 'message' => 'Please share your rates.'];
+        $sent = fn () => \App\Models\VendorEnquiry::where('vendor_id', $this->vendor->id)->where('email', 'asha@example.test')->count();
+
+        // Off (default on a local copy): no box, and the form sends as before.
+        config(['services.recaptcha.enabled' => false]);
+        $this->asVendor()->get($contact)->assertOk()->assertDontSee('g-recaptcha', false);
+
+        // On: the box is shown and the answer is checked with Google.
+        config(['services.recaptcha.enabled' => true, 'services.recaptcha.site' => 'test-site-key', 'services.recaptcha.secret' => 'test-secret']);
+        $this->asVendor()->get($contact)->assertOk()->assertSee('class="g-recaptcha vs-captcha" data-sitekey="test-site-key"', false)
+            ->assertSee('recaptcha/api.js', false);
+
+        \Illuminate\Support\Facades\Http::fake(['www.google.com/recaptcha/*' => \Illuminate\Support\Facades\Http::sequence()
+            ->push(['success' => false])->push(['success' => true])]);
+        $before = $sent();
+        $this->asVendor()->post($contact, $valid)->assertSessionHasErrors(\App\Support\Recaptcha::FIELD);                // box not ticked
+        $this->asVendor()->post($contact, $valid + ['g-recaptcha-response' => 'bad'])->assertSessionHasErrors(\App\Support\Recaptcha::FIELD); // Google says no
+        $this->assertSame($before, $sent());
+        $this->asVendor()->post($contact, $valid + ['g-recaptcha-response' => 'good'])->assertSessionHas('enquiry_sent'); // Google says yes
+        $this->assertSame($before + 1, $sent());
+    }
+
     public function test_contact_form_enquiry_reaches_the_vendor(): void
     {
         $media = $this->makeMedia($this->vendor, ['media_title' => 'Enquiry Site']);
@@ -808,8 +833,9 @@ class VendorInventoryModuleTest extends TestCase
         $this->vendor->update(['company_name' => 'Alpha Outdoor Media Pvt Ltd']);
         $this->asAdmin()->get(route('vendor.list'))->assertOk()->assertSee('Alpha Outdoor Media Pvt Ltd');
         // The vendor panel shows the company name in place of the vendor name.
+        // Panel sidebar: the company name first, the vendor's own full name under it, then the Vendor ID.
         $this->asVendor()->get(route('vendor.dashboard'))->assertOk()
-            ->assertSee('Alpha Outdoor Media Pvt Ltd')->assertDontSee('>' . $this->vendor->vendor_name . '<', false);
+            ->assertSeeInOrder(['Alpha Outdoor Media Pvt Ltd', 'class="vp-vendor-person"', $this->vendor->vendor_name, 'Vendor ID', $this->vendor->vendor_code], false);
         // So does the vendor website (the signed-in vendor can open it without a code).
         $this->asVendor()->get(route('vendor-site.show', $this->vendor->slug))->assertOk()
             ->assertSee('<title>Alpha Outdoor Media Pvt Ltd · Powered by Brand Adda</title>', false)

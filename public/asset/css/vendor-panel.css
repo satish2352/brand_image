@@ -30,16 +30,21 @@ body.vp-body {
     color: var(--vp-side-tag, #FDBA74); font-weight: 700; margin: -10px 0 0 8px;
 }
 .vp-vendor-chip {
-    display: flex; gap: 12px; align-items: center; padding: 12px;
+    display: flex; gap: 12px; align-items: flex-start; padding: 12px;
     border-radius: 12px; background: var(--vp-side-raised, #1E293B);
 }
+.vp-vendor-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+/* Long names and codes wrap inside the sidebar instead of being cut off. */
+.vp-vendor-name, .vp-vendor-person, .vp-vendor-id { overflow-wrap: anywhere; }
+.vp-vendor-person { font-size: 12.5px; line-height: 1.35; color: var(--vp-side-text, #fff); opacity: .85; }
 .vp-mono {
     width: 42px; height: 42px; border-radius: 10px; background: #F97316; color: #0F172A;
     display: grid; place-items: center; font-weight: 800; flex: none; overflow: hidden;
 }
 .vp-mono img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
 .vp-vendor-name { font-weight: 700; font-size: 14px; line-height: 1.3; }
-.vp-vendor-id { font-size: 12px; color: var(--vp-side-muted2, #94A3B8); }
+.vp-vendor-id { font-size: 12px; line-height: 1.35; color: var(--vp-side-muted2, #94A3B8); margin-top: 2px; font-family: ui-monospace, Consolas, monospace; letter-spacing: .02em; }
+.vp-vendor-id span { display: block; font-family: 'Montserrat', system-ui, sans-serif; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; opacity: .8; }
 .vp-nav { display: flex; flex-direction: column; gap: 4px; }
 .vp-body .vp-nav a {
     display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px;
@@ -240,7 +245,7 @@ textarea.vp-input { padding: 10px 12px; min-height: 90px; }
 
 /* ---------- shared pieces ---------- */
 /* Reset / Filter at the right end of the last row of filter fields. */
-.vp-grid-end { grid-column: -3 / -1; display: flex; gap: 10px; justify-content: flex-end; align-items: flex-end; }
+.vp-grid-actions { grid-column: 1 / -1; display: flex; gap: 10px; justify-content: flex-start; align-items: center; }
 .vp-search { display: flex; gap: 8px; align-items: center; margin: 0; }
 .vp-search .vp-input { width: 280px; min-width: 0; }
 .vp-acts, .vp-selects { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -270,8 +275,7 @@ textarea.vp-input { padding: 10px 12px; min-height: 90px; }
     /* Filters two a row; searches and buttons use the full width. */
     .vp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .vp-grid .vp-input { padding: 0 8px; }
-    .vp-grid-end { grid-column: 1 / -1; }
-    .vp-grid-end .vp-btn, .vp-filter-actions .vp-btn, .vp-filter-inline .vp-btn { flex: 1; }
+    .vp-grid-actions .vp-btn, .vp-filter-actions .vp-btn, .vp-filter-inline .vp-btn { flex: 1; }
     .vp-filter-inline { grid-column: 1 / -1; }
     .vp-search { width: 100%; }
     .vp-search .vp-input { width: 100% !important; flex: 1; }

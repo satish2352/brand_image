@@ -57,9 +57,14 @@
                         {{ $vendor->initials }}
                     @endif
                 </div>
-                <div style="min-width:0">
-                    <div class="vp-vendor-name">{{ $vendor->display_name }}</div>
-                    <div class="vp-vendor-id">Vendor ID · {{ $vendor->vendor_code }}</div>
+                {{-- Company name, the vendor's own full name (when different) and the Vendor ID,
+                     each wrapping inside the sidebar instead of running past its edge. --}}
+                <div class="vp-vendor-text">
+                    <div class="vp-vendor-name" title="{{ $vendor->display_name }}">{{ $vendor->display_name }}</div>
+                    @if (trim((string) $vendor->vendor_name) !== '' && mb_strtolower(trim((string) $vendor->vendor_name)) !== mb_strtolower($vendor->display_name))
+                        <div class="vp-vendor-person" title="{{ $vendor->vendor_name }}">{{ $vendor->vendor_name }}</div>
+                    @endif
+                    <div class="vp-vendor-id"><span>Vendor ID</span>{{ $vendor->vendor_code }}</div>
                 </div>
             </div>
             <nav class="vp-nav" aria-label="Vendor panel">
@@ -211,13 +216,19 @@
             const form = this;
             if (form.dataset.confirmed) return;
             e.preventDefault();
+            // data-confirm-text adds an explanation under the title; data-confirm-danger (deletes)
+            // gives a red button and puts the focus on Cancel, so Enter does not delete by accident.
+            const danger = 'confirmDanger' in form.dataset;
             Swal.fire({
                 title: form.dataset.confirm,
+                text: form.dataset.confirmText || undefined,
                 icon: 'warning',
                 showCancelButton: true,
-                confirmButtonColor: '#F97316',
+                confirmButtonColor: danger ? '#DC2626' : '#F97316',
                 cancelButtonColor: '#64748B',
-                confirmButtonText: form.dataset.confirmButton || 'Yes, continue'
+                confirmButtonText: form.dataset.confirmButton || 'Yes, continue',
+                cancelButtonText: 'Cancel',
+                focusCancel: danger
             }).then(function (r) {
                 if (r.isConfirmed) {
                     form.dataset.confirmed = '1';

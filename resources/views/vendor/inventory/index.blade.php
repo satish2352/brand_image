@@ -56,8 +56,8 @@
             <div><label class="vp-label" for="f-from">From</label><input id="f-from" type="date" name="from_date" class="vp-input" value="{{ $f['from_date'] ?? '' }}"></div>
             <div><label class="vp-label" for="f-to">To</label><input id="f-to" type="date" name="to_date" class="vp-input" value="{{ $f['to_date'] ?? '' }}"></div>
             <div><label class="vp-label" for="f-sec">Sector Code</label><input id="f-sec" type="text" name="sector_code" class="vp-input" placeholder="e.g. HD000142" value="{{ $f['sector_code'] ?? '' }}"></div>
-            {{-- Reset / Filter sit at the right end of the last row of fields, not on a line of their own. --}}
-            <div class="vp-grid-end">
+            {{-- Reset / Filter on their own row under the fields, on the left. --}}
+            <div class="vp-grid-actions">
                 <a href="{{ route('vendor.inventory') }}" class="vp-btn vp-btn-g">Reset</a>
                 <button type="submit" class="vp-btn vp-btn-n">Filter</button>
             </div>
@@ -146,7 +146,9 @@
                                         <button type="button" class="vp-ib" disabled aria-label="Cannot delete: {{ $noDelete }}" title="Cannot delete: {{ $noDelete }}" style="opacity:.4;cursor:not-allowed"><i class="fa-regular fa-trash-can"></i></button>
                                     @else
                                         <form method="POST" action="{{ route('vendor.media.destroy', $row->id) }}" style="margin:0"
-                                            data-confirm="Delete {{ $row->hoarding_code ?: $row->media_title }}?" data-confirm-button="Yes, delete">
+                                            data-confirm="Delete this media?" data-confirm-danger
+                                            data-confirm-text="{{ $row->hoarding_code ?: $row->media_code }}{{ $row->media_title ? ' · ' . $row->media_title : '' }} will be removed from your inventory and your website. This cannot be undone."
+                                            data-confirm-button="Yes, delete">
                                             @csrf
                                             <button type="submit" class="vp-ib danger" aria-label="Delete" title="Delete"><i class="fa-regular fa-trash-can"></i></button>
                                         </form>

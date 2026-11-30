@@ -191,6 +191,14 @@
                         </div>
                     </div>
 
+                    @if (\App\Support\Recaptcha::enabled())
+                        {{-- "I'm not a robot" (Google reCAPTCHA, the same keys as the main site). --}}
+                        <div style="grid-column:1/-1">
+                            <div class="g-recaptcha vs-captcha" data-sitekey="{{ config('services.recaptcha.site') }}"></div>
+                            <div class="vs-err" id="e-captcha" role="alert">@error(\App\Support\Recaptcha::FIELD){{ $message }}@enderror</div>
+                        </div>
+                    @endif
+
                     <div style="grid-column:1/-1;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
                         <span style="font-size:12px;color:#475569">Your details are shared only with {{ $vendor->display_name }}.</span>
                         <button type="submit" class="vs-btn vs-btn-o" style="min-width:200px"><i class="fa-regular fa-paper-plane"></i>Send Enquiry</button>
@@ -207,6 +215,10 @@
 @endsection
 
 @section('scripts')
+    @if (\App\Support\Recaptcha::enabled())
+        <script src="https://www.google.com/recaptcha/api.js" async defer></script>
+        <style>@media (max-width: 360px) { .vs-captcha { transform: scale(.88); transform-origin: 0 0; } }</style>
+    @endif
     @if (session('enquiry_sent') || $errors->any() || request('media'))
         <script>document.getElementById('enquiry').scrollIntoView();</script>
     @endif
@@ -311,6 +323,15 @@
                     firstBad.focus();
                     return;
                 }
+                // reCAPTCHA (when shown): the box must be ticked before sending.
+                const captchaErr = document.getElementById('e-captcha');
+                if (captchaErr && window.grecaptcha && !grecaptcha.getResponse()) {
+                    e.preventDefault();
+                    captchaErr.textContent = 'Please tick "I\'m not a robot".';
+                    captchaErr.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                    return;
+                }
+                if (captchaErr) captchaErr.textContent = '';
                 const btn = form.querySelector('button[type="submit"]');
                 btn.disabled = true;
                 btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>Sending…';
