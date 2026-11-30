@@ -161,7 +161,7 @@
                     <p class="vp-muted" style="font-size:12px;margin:6px 0 0">Cannot delete: this media is {{ $noDelete }}.</p>
                 @else
                     <form method="POST" action="{{ route('vendor.media.destroy', $media->id) }}" data-confirm="Delete this media?" data-confirm-danger
-                        data-confirm-text="{{ $media->display_code }}{{ $media->media_title ? ' · ' . $media->media_title : '' }} will be removed from your inventory and your website. This cannot be undone."
+                        data-confirm-text="{{ $media->display_code }}{{ $media->media_title ? ' – ' . $media->media_title : '' }} will be deleted permanently."
                         data-confirm-button="Yes, delete" style="margin:0">
                         @csrf
                         <button type="submit" class="vp-btn vp-btn-r" style="width:100%"><i class="fa-regular fa-trash-can"></i>Delete Media</button>

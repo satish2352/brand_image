@@ -147,7 +147,7 @@
                                     @else
                                         <form method="POST" action="{{ route('vendor.media.destroy', $row->id) }}" style="margin:0"
                                             data-confirm="Delete this media?" data-confirm-danger
-                                            data-confirm-text="{{ $row->hoarding_code ?: $row->media_code }}{{ $row->media_title ? ' · ' . $row->media_title : '' }} will be removed from your inventory and your website. This cannot be undone."
+                                            data-confirm-text="{{ $row->hoarding_code ?: $row->media_code }}{{ $row->media_title ? ' – ' . $row->media_title : '' }} will be deleted permanently."
                                             data-confirm-button="Yes, delete">
                                             @csrf
                                             <button type="submit" class="vp-ib danger" aria-label="Delete" title="Delete"><i class="fa-regular fa-trash-can"></i></button>

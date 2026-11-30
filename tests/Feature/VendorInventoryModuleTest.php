@@ -750,11 +750,11 @@ class VendorInventoryModuleTest extends TestCase
             'city' => 'Pune', 'media_id' => $media->id, 'message' => 'Need this hoarding for January, please share rates.',
         ])->assertRedirect($contact)->assertSessionHas('enquiry_sent');
 
-        // The thank-you box links to a fresh page (?new=1) so "Send another enquiry" opens an empty form.
-        $thanks = $this->get($contact)->assertOk()->assertSee('Thank you! Your enquiry has been sent.')->getContent();
-        $this->assertStringContainsString('new=1#enquiry', $thanks);
-        $this->get($contact . '?new=1')->assertOk()->assertSee('id="enquiryForm"', false)->assertDontSee('Thank you! Your enquiry has been sent.')
-            ->assertDontSee('outdoor media sites'); // no count line under the logo
+        // After sending: a success pop-up, and the empty form is right there for another enquiry.
+        $this->get($contact)->assertOk()->assertSee('Enquiry sent successfully')->assertSee('sweetalert2@11.js', false)
+            ->assertSee('id="enquiryForm"', false)->assertSee('value=""', false)
+            ->assertDontSee('outdoor media sites');      // no count line under the logo
+        $this->get($contact)->assertOk()->assertDontSee('Enquiry sent successfully');   // only once, right after sending
 
         $enquiry = \App\Models\VendorEnquiry::where('vendor_id', $this->vendor->id)->firstOrFail();
         $this->assertSame('new', $enquiry->status);

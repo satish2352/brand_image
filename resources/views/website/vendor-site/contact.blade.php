@@ -109,17 +109,13 @@
                 <p style="margin:6px 0 0;color:#475569;font-size:14px">Tell us what you need and {{ $vendor->display_name }} will get back to you.</p>
             </div>
 
-            @if (session('enquiry_sent'))
-                <div style="padding:40px 28px;text-align:center">
-                    <div style="width:64px;height:64px;margin:0 auto 14px;border-radius:999px;background:#DCFCE7;color:#166534;display:grid;place-items:center;font-size:28px"><i class="fa-solid fa-check"></i></div>
-                    <h3 style="margin:0;font-size:20px;font-weight:800">Thank you! Your enquiry has been sent.</h3>
-                    <p style="margin:8px 0 18px;color:#475569">{{ $vendor->display_name }} will contact you soon on the phone or email you gave.</p>
-                    {{-- A new address (?new=1), so the browser reloads the page and shows an empty form; the same URL with only #enquiry would just scroll. --}}
-                    <a href="{{ route('vendor-site.contact', [$vendor->slug, 'new' => 1]) }}#enquiry" class="vs-btn vs-btn-g">Send another enquiry</a>
-                </div>
-            @else
                 <form method="POST" action="{{ route('vendor-site.contact.submit', $vendor->slug) }}" id="enquiryForm" novalidate style="padding:24px 28px;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px">
                     @csrf
+                    @if (session('enquiry_sent'))
+                        {{-- Shown only if the success pop-up cannot load. --}}
+                        <div id="sentNote" role="status" style="grid-column:1/-1;padding:10px 14px;border-radius:10px;background:#DCFCE7;color:#166534;font-weight:600">
+                            <i class="fa-solid fa-circle-check"></i> Your enquiry has been sent. {{ $vendor->display_name }} will contact you soon.</div>
+                    @endif
                     <div class="vs-alert vs-alert-error" id="formAlert" role="alert" style="grid-column:1/-1;{{ $errors->any() ? '' : 'display:none' }}">Please correct the highlighted fields.</div>
                     {{-- Anti-spam: hidden from people, filled by bots. --}}
                     <div style="position:absolute;left:-9999px" aria-hidden="true"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
@@ -204,7 +200,6 @@
                         <button type="submit" class="vs-btn vs-btn-o" style="min-width:200px"><i class="fa-regular fa-paper-plane"></i>Send Enquiry</button>
                     </div>
                 </form>
-            @endif
         </section>
 
         <div style="margin-top:28px;display:flex;flex-wrap:wrap;gap:12px;justify-content:center">
@@ -221,6 +216,28 @@
     @endif
     @if (session('enquiry_sent') || $errors->any() || request('media'))
         <script>document.getElementById('enquiry').scrollIntoView();</script>
+    @endif
+    @if (session('enquiry_sent'))
+        {{-- After sending: a success pop-up; OK leaves the visitor on the empty form, ready for another. --}}
+        <script src="{{ asset('asset/plugins/sweetalert/sweetalert2@11.js') }}"></script>
+        <script>
+            (function () {
+                const first = document.getElementById('f-name');
+                if (!window.Swal) { if (first) first.focus(); return; }
+                const note = document.getElementById('sentNote');
+                if (note) note.style.display = 'none';
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Enquiry sent successfully',
+                    text: @json($vendor->display_name . ' will contact you soon on the phone or email you gave.'),
+                    confirmButtonText: 'OK',
+                    confirmButtonColor: '#F97316'
+                }).then(function () {
+                    document.getElementById('enquiry').scrollIntoView({ block: 'start' });
+                    if (first) first.focus();
+                });
+            })();
+        </script>
     @endif
     <script>
         // Enquiry form: the same rules as VendorSiteController::submitEnquiry,
