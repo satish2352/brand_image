@@ -27,6 +27,10 @@
     .bn-item.bn-unread { background: #FFEDD5; border-left-color: #F97316; }
     .bn-item.bn-unread:hover { background: #FED7AA; }
     .bn-item:not(.bn-unread) strong { font-weight: 500; color: #334155; }
+    /* A gap between notifications, so two highlighted (new) ones do not run together. */
+    .bn-item { margin-bottom: 8px; padding: 12px 10px; }
+    .bn-item:last-child { margin-bottom: 0; }
+    .bn-item.bn-unread { border-bottom-color: transparent; }
     /* Read / New status on the right of every vendor notification. */
     .bn-state { flex: none; align-self: center; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
     .bn-state.is-new { background: #C2410C; color: #fff; }

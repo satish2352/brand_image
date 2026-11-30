@@ -583,7 +583,9 @@
                                 </p>
                             @endif
                             <form method="POST" action="{{ route($routes['complete'], $selected->id) }}" style="display:flex;flex-direction:column;gap:12px"
-                                data-confirm="Mark this booking as completed? It moves to Completed / Media Remove and can no longer be changed.">
+                                data-confirm="Mark this booking as completed?"
+                                data-confirm-text="It moves to Completed / Media Remove and can no longer be changed."
+                                data-confirm-button="Yes, complete">
                                 @csrf
                                 @foreach ($baseQuery as $bk => $bv)<input type="hidden" name="{{ $bk }}" value="{{ $bv }}">@endforeach
                                 <label style="display:flex;gap:10px;align-items:center;font-size:14px;margin:0">
@@ -721,19 +723,33 @@
         if (document.querySelector('[data-ops-focus]')) document.getElementById('ops-photos').scrollIntoView();
     });
 
-    // Pop-ups (SweetAlert when the page has it, plain browser boxes otherwise).
+    // Pop-ups (SweetAlert when the page has it, plain browser boxes otherwise), in a compact
+    // size: small icon, short title, the details in normal-size text below.
+    if (!document.getElementById('ops-swal-css')) {
+        const st = document.createElement('style');
+        st.id = 'ops-swal-css';
+        st.textContent =
+            '.ops-swal{width:25em!important;padding:1.1em 1.1em 1.25em!important}' +
+            '.ops-swal .swal2-icon{transform:scale(.6);margin:.4em auto -.6em!important}' +
+            '.ops-swal .swal2-title{font-size:18px!important;line-height:1.35;padding:.6em .8em 0!important}' +
+            '.ops-swal .swal2-html-container{font-size:14px!important;line-height:1.5;margin:.6em 1em 0!important;color:#475569}' +
+            '.ops-swal .swal2-actions{margin-top:1em!important}' +
+            '.ops-swal .swal2-styled{font-size:14px!important;padding:.5em 1.1em!important}';
+        document.head.appendChild(st);
+    }
     window.opsAsk = function (o) {
         if (window.Swal) {
             return Swal.fire(Object.assign({
                 icon: 'question', showCancelButton: true, confirmButtonText: 'Yes, continue', cancelButtonText: 'Cancel',
-                confirmButtonColor: '#F97316', cancelButtonColor: '#64748B', focusCancel: false
+                confirmButtonColor: '#F97316', cancelButtonColor: '#64748B', focusCancel: false,
+                customClass: { popup: 'ops-swal' }
             }, o)).then(function (r) { return r.isConfirmed; });
         }
         return Promise.resolve(window.confirm(o.title + (o.text ? '\n\n' + o.text : '')));
     };
     window.opsTell = function (title, text, then) {
         if (window.Swal) {
-            Swal.fire({ icon: 'warning', title: title, text: text || undefined, confirmButtonColor: '#F97316' }).then(function () { if (then) then(); });
+            Swal.fire({ icon: 'warning', title: title, text: text || undefined, confirmButtonColor: '#F97316', customClass: { popup: 'ops-swal' } }).then(function () { if (then) then(); });
         } else { window.alert(title + (text ? '\n\n' + text : '')); if (then) then(); }
     };
 

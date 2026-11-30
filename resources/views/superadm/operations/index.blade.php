@@ -87,7 +87,8 @@
             const msg = form.getAttribute && form.getAttribute('data-confirm');
             if (!msg) return;
             e.preventDefault();
-            window.opsAsk({ title: msg, icon: 'warning', confirmButtonText: form.dataset.confirmButton || 'Yes, continue' }).then(function (ok) {
+            // data-confirm is the short question; data-confirm-text the smaller explanation below it.
+            window.opsAsk({ title: msg, text: form.dataset.confirmText || undefined, icon: 'warning', confirmButtonText: form.dataset.confirmButton || 'Yes, continue' }).then(function (ok) {
                 if (!ok) return;
                 form.dataset.confirmed = '1';
                 form.submit();

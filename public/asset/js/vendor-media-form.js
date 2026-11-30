@@ -37,12 +37,16 @@
     var actions  = form.querySelector('.text-end');
 
     // Photos: the image / 360° columns move out of the size & price row.
-    var photoCols = [colOf(byId('images')), colOf(form.querySelector('[name="panorama_image"]'))].filter(Boolean);
+    // On Edit the photos are only shown (#currentPhotosCol); they are managed on the media page.
+    var currentPhotos = byId('currentPhotosCol');
+    var photoCols = [currentPhotos, colOf(byId('images')), colOf(form.querySelector('[name="panorama_image"]'))].filter(Boolean);
 
     var s1 = section(1, 'Media type & location', 'Choose the category first: the form shows the fields that category needs.');
     var s2 = section(2, 'Media details', 'Name the site and pin its exact location on the map.');
     var s3 = section(3, 'Size & price', 'Face size and the monthly rent you charge.');
-    var s4 = section(4, 'Photos', 'Clear daytime photos help Brand Adda approve faster. Each image must be under 600 KB.');
+    var s4 = section(4, 'Photos', currentPhotos
+        ? 'Your current photos. Add or remove photos on the media details page; here you can replace the 360° image.'
+        : 'Clear daytime photos help Brand Adda approve faster. Each image must be under 600 KB.');
 
     // Rows before the Media Title row are type & location; from Media Title up to the
     // size row are the details (including each category's own block); the rest is size.

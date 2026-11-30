@@ -3,10 +3,12 @@
     $vendor = auth('vendor')->user();
     $vpUnread = \App\Models\PanelNotification::forVendor($vendor->id)->where('is_read', false)->count();
     $vpNewEnquiries = \App\Models\VendorEnquiry::forVendor($vendor->id)->whereNull('read_at')->count();
+    $vpMediaCount = \Illuminate\Support\Facades\DB::table('media_management')
+        ->where('vendor_id', $vendor->id)->where('is_deleted', 0)->count();
     $vpNav = [
         ['Dashboard', 'vendor.dashboard', 'fa-solid fa-table-cells-large', ['vendor.dashboard']],
         // Add Media is reached from the Media Management page and the dashboard, so it has no menu item of its own.
-        ['Media Management', 'vendor.inventory', 'fa-solid fa-list', ['vendor.inventory', 'vendor.media.show', 'vendor.media.edit', 'vendor.media.create']],
+        ['Media Management', 'vendor.inventory', 'fa-solid fa-list', ['vendor.inventory', 'vendor.media.show', 'vendor.media.edit', 'vendor.media.create'], $vpMediaCount, 'total'],
         ['Availability', 'vendor.availability', 'fa-regular fa-calendar', ['vendor.availability']],
         ['Operations', 'vendor.operations', 'fa-solid fa-list-check', ['vendor.operations']],
         ['Bookings', 'vendor.bookings', 'fa-regular fa-clipboard', ['vendor.bookings']],
@@ -73,7 +75,9 @@
                         <i class="{{ $item[2] }}" aria-hidden="true"></i>
                         <span>{{ $item[0] }}</span>
                         @if (!empty($item[4]))
-                            <span class="vp-count">{{ $item[4] }}</span>
+                            {{-- A total (how many media) is grey; new items (enquiries, notifications) are orange. --}}
+                            <span class="vp-count{{ ($item[5] ?? '') === 'total' ? ' vp-count-total' : '' }}"
+                                @if (($item[5] ?? '') === 'total') title="{{ $item[4] }} media" @endif>{{ $item[4] }}</span>
                         @endif
                     </a>
                 @endforeach
@@ -228,7 +232,8 @@
                 cancelButtonColor: '#64748B',
                 confirmButtonText: form.dataset.confirmButton || 'Yes, continue',
                 cancelButtonText: 'Cancel',
-                focusCancel: danger
+                focusCancel: danger,
+                customClass: { popup: 'ops-swal' }   // compact size on the Operations board
             }).then(function (r) {
                 if (r.isConfirmed) {
                     form.dataset.confirmed = '1';

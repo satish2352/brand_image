@@ -58,6 +58,11 @@ body.vp-body {
     font-size: 11px; font-weight: 800; padding: 2px 8px;
 }
 .vp-nav a.active .vp-count { background: #0F172A; color: #fff; }
+.vp-nav .vp-count-total { background: #334155; color: #E2E8F0; }   /* a total, not something new */
+/* Keep a label with a count on one line ("Media Management  12"). */
+.vp-nav a:has(.vp-count) { gap: 10px; }
+.vp-nav a:has(.vp-count) > span:not(.vp-count) { white-space: nowrap; }
+.vp-nav .vp-count { padding: 2px 6px; }
 .vp-side-foot {
     margin-top: auto; padding: 12px 8px 0; border-top: 1px solid var(--vp-side-raised, #1E293B); font-size: 12px; color: var(--vp-side-muted2, #94A3B8);
 }

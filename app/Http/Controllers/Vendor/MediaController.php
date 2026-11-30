@@ -177,6 +177,9 @@ class MediaController extends Controller
             'approvalHistory'   => \App\Models\VendorActivityLog::retained()->where('media_id', $id)
                 ->whereIn('action', ['Media Submitted for Approval', 'Media Approved', 'Media Rejected'])
                 ->orderBy('created_at')->get(),
+            // Photos are added / removed on the media page; the edit form only shows them.
+            'currentPhotos'     => MediaImage::where('media_id', $id)->where('is_deleted', 0)->get(),
+            'photosPageUrl'     => route('vendor.media.show', $id),
             'formAction'        => route('vendor.media.update', $id),
             'cancelUrl'         => route('vendor.media.show', $id),
             'submitLabel'       => $rejected ? 'Resubmit for Approval' : 'Save Changes',

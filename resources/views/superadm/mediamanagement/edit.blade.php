@@ -458,8 +458,30 @@
                             <div class="invalid-feedback">{{ $message }}</div>
                         @enderror
                     </div>
+                    @isset($currentPhotos)
+                        {{-- Vendor panel: the photos are shown here, but added / removed on the media page. --}}
+                        <div class="col-md-4 mb-3" id="currentPhotosCol">
+                            <label>Photos ({{ $currentPhotos->count() }} of 10)</label>
+                            @if ($currentPhotos->isNotEmpty())
+                                <div class="vmf-photos">
+                                    @foreach ($currentPhotos as $img)
+                                        <a href="{{ \App\Support\MediaImageUrl::for($img->images) }}" target="_blank" rel="noopener" class="vmf-photo">
+                                            <img src="{{ \App\Support\MediaImageUrl::for($img->images) }}" alt="Media photo {{ $loop->iteration }}" loading="lazy">
+                                            @if ($loop->first)<span>Cover</span>@endif
+                                        </a>
+                                    @endforeach
+                                </div>
+                            @else
+                                <div class="vmf-photos-empty">No photos yet.</div>
+                            @endif
+                            <small class="text-muted d-block mt-2">
+                                To add or remove photos, go to the
+                                <a href="{{ $photosPageUrl }}" style="font-weight:600">media details page</a>.
+                            </small>
+                        </div>
+                    @endisset
                     <div class="col-md-4 mb-3">
-                        <label>360 Image (image size must be less then 5MB)</label>
+                        <label>{{ isset($currentPhotos) ? 'Replace 360° Image' : '360 Image' }} (image size must be less then 5MB)</label>
 
                         <input type="file" name="panorama_image" id="panorama_image"
                             class="form-control @error('panorama_image') is-invalid @enderror">

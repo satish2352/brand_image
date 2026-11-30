@@ -201,7 +201,13 @@ class VendorInventoryModuleTest extends TestCase
             ->assertRedirect(route('admin.vendor.approvals', ['status' => 'rejected']));
         $this->assertSame('rejected', $media->fresh()->approval_status);
         $this->assertTrue(PanelNotification::forVendor($this->vendor->id)->where('type', 'media_rejected')->exists());
-        $this->asVendor()->get(route('vendor.media.edit', $media->id))->assertOk()->assertSee('Close shot is blurred')->assertSee('Resubmit for Approval');
+        $this->asVendor()->get(route('vendor.media.edit', $media->id))->assertOk()->assertSee('Close shot is blurred')->assertSee('Resubmit for Approval')
+            ->assertSee('currentPhotosCol', false)->assertSee('Replace 360° Image');
+
+        // The sidebar shows how many media the vendor has.
+        $count = \Illuminate\Support\Facades\DB::table('media_management')->where('vendor_id', $this->vendor->id)->where('is_deleted', 0)->count();
+        $this->asVendor()->get(route('vendor.inventory'))->assertOk()
+            ->assertSee('<span class="vp-count vp-count-total"', false)->assertSee('title="' . $count . ' media"', false);
 
         // A rejected record cannot be approved from the Rejected list; it stays out of Approved.
         $this->asAdmin()->post(route('admin.vendor.approvals.approve', $media->id))->assertSessionHas('error');
