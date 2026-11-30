@@ -56,7 +56,7 @@
             <div><label class="vp-label" for="f-from">From</label><input id="f-from" type="date" name="from_date" class="vp-input" value="{{ $f['from_date'] ?? '' }}"></div>
             <div><label class="vp-label" for="f-to">To</label><input id="f-to" type="date" name="to_date" class="vp-input" value="{{ $f['to_date'] ?? '' }}"></div>
             <div><label class="vp-label" for="f-sec">Sector Code</label><input id="f-sec" type="text" name="sector_code" class="vp-input" placeholder="e.g. HD000142" value="{{ $f['sector_code'] ?? '' }}"></div>
-            {{-- Reset / Filter on their own row under the fields, on the left. --}}
+            {{-- Reset / Filter right after Sector Code, in the same row. --}}
             <div class="vp-grid-actions">
                 <a href="{{ route('vendor.inventory') }}" class="vp-btn vp-btn-g">Reset</a>
                 <button type="submit" class="vp-btn vp-btn-n">Filter</button>

@@ -466,6 +466,23 @@ class VendorInventoryModuleTest extends TestCase
         $this->assertNotContains($rejected->id, $ids);
     }
 
+    public function test_media_details_show_the_category_fields(): void
+    {
+        $media = $this->makeMedia($this->vendor, [
+            'transit_type' => 'Bus', 'branding_type' => 'Full Wrap', 'vehicle_count' => 12, 'approval_status' => 'pending', 'is_active' => 0,
+        ]);
+
+        // Vendor panel: the Transit fields appear after Category.
+        $this->asVendor()->get(route('vendor.media.show', $media->id))->assertOk()
+            ->assertSeeInOrder(['Category', 'Transit Type', 'Bus', 'Branding Type', 'Full Wrap', 'Vehicle Count', '12']);
+        // Empty category fields are not listed.
+        $this->asVendor()->get(route('vendor.media.show', $media->id))->assertDontSee('Mall Name')->assertDontSee('Airport Name');
+
+        // Super Admin approval page shows them too.
+        $this->asAdmin()->get(route('admin.vendor.approvals.show', $media->id))->assertOk()
+            ->assertSee('Vehicle Count')->assertSee('Full Wrap');
+    }
+
     public function test_vendor_profile_and_password_from_the_header_menu(): void
     {
         // Header menu links to both pages.

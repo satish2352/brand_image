@@ -24,6 +24,7 @@
                 'Media Code' => $media->media_code ?: '—',
                 'Category' => $media->category_name ?: '—',
                 'Media Title' => $media->media_title ?: '—',
+            ] + \App\Support\MediaCategoryFields::for($media) + [   // Transit: vehicle count…, Mall, Airport, Office
                 'Illumination' => $media->illumination_name ?: '—',
                 'Facing' => $media->facing ?: '—',
             ],

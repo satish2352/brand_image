@@ -721,23 +721,61 @@
         if (document.querySelector('[data-ops-focus]')) document.getElementById('ops-photos').scrollIntoView();
     });
 
-    // Share menu: each Send button asks about the number / email typed next to it. WhatsApp also
-    // opens the ready-made chat in a new tab right on the click, while the page records the share.
+    // Pop-ups (SweetAlert when the page has it, plain browser boxes otherwise).
+    window.opsAsk = function (o) {
+        if (window.Swal) {
+            return Swal.fire(Object.assign({
+                icon: 'question', showCancelButton: true, confirmButtonText: 'Yes, continue', cancelButtonText: 'Cancel',
+                confirmButtonColor: '#F97316', cancelButtonColor: '#64748B', focusCancel: false
+            }, o)).then(function (r) { return r.isConfirmed; });
+        }
+        return Promise.resolve(window.confirm(o.title + (o.text ? '\n\n' + o.text : '')));
+    };
+    window.opsTell = function (title, text, then) {
+        if (window.Swal) {
+            Swal.fire({ icon: 'warning', title: title, text: text || undefined, confirmButtonColor: '#F97316' }).then(function () { if (then) then(); });
+        } else { window.alert(title + (text ? '\n\n' + text : '')); if (then) then(); }
+    };
+
+    // Share menu: each Send button asks about the number / email typed next to it. WhatsApp opens
+    // the ready-made chat in a new tab on "Yes", while the page records the share.
     document.addEventListener('submit', function (e) {
-        const btn = e.submitter;
+        const btn = e.submitter, form = e.target;
         if (!btn || !btn.dataset.confirmTpl) return;
-        const field = e.target.querySelector('[name="' + btn.dataset.field + '"]');
+        e.preventDefault();
+        const field = form.querySelector('[name="' + btn.dataset.field + '"]');
         const to = field ? field.value.trim() : '';
-        if (!to) { e.preventDefault(); alert(btn.dataset.field === 'to_mobile' ? 'Enter the mobile number.' : 'Enter the email address.'); if (field) field.focus(); return; }
-        if (btn.dataset.waText !== undefined) {
-            let digits = to.replace(/\D+/g, '');
-            if (digits.length === 10) digits = '91' + digits;
-            if (digits.length < 10) { e.preventDefault(); alert('Enter a valid mobile number.'); return; }
-            if (!window.confirm(btn.dataset.confirmTpl.replace('{to}', to))) { e.preventDefault(); return; }
-            window.open('https://wa.me/' + digits + '?text=' + encodeURIComponent(btn.dataset.waText), '_blank', 'noopener');
+        const isWa = btn.dataset.waText !== undefined;
+        if (!to) {
+            opsTell(isWa ? 'Enter the mobile number' : 'Enter the email address',
+                isWa ? 'Type the WhatsApp number to send the photos to.' : 'Type the email address to send the photos to.',
+                function () { if (field) field.focus(); });
             return;
         }
-        if (!window.confirm(btn.dataset.confirmTpl.replace('{to}', to))) e.preventDefault();
+        let digits = '';
+        if (isWa) {
+            digits = to.replace(/\D+/g, '');
+            if (digits.length === 10) digits = '91' + digits;
+            if (digits.length < 10) { opsTell('Enter a valid mobile number', 'It needs at least 10 digits.', function () { if (field) field.focus(); }); return; }
+        }
+        opsAsk(isWa ? {
+            title: 'Share on WhatsApp?',
+            text: 'The photos will be marked as shared and WhatsApp will open to send them to ' + to + '.',
+            confirmButtonText: 'Yes, open WhatsApp', confirmButtonColor: '#16A34A'
+        } : {
+            title: 'Send these photos by email?',
+            text: 'They will be emailed to ' + to + '.',
+            confirmButtonText: 'Yes, send email'
+        }).then(function (ok) {
+            if (!ok) return;
+            if (isWa) window.open('https://wa.me/' + digits + '?text=' + encodeURIComponent(btn.dataset.waText), '_blank', 'noopener');
+            // form.submit() leaves out the clicked button, so carry its channel along.
+            let ch = form.querySelector('input[type=hidden][name="channel"]');
+            if (!ch) { ch = document.createElement('input'); ch.type = 'hidden'; ch.name = 'channel'; form.appendChild(ch); }
+            ch.value = btn.value;
+            btn.disabled = true;
+            form.submit();
+        });
     });
     // Close an open Share menu on an outside click.
     document.addEventListener('click', function (e) {

@@ -43,6 +43,12 @@
             'Latitude / Longitude' => $details->latitude . ', ' . $details->longitude,
             'Monthly Price' => '₹ ' . number_format((float) $details->price),
         ];
+        // Category fields (Transit: vehicle count…, Mall, Airport, Office), right after Category.
+        $catFields = \App\Support\MediaCategoryFields::for($details);
+        if ($catFields) {
+            $at = array_search('Category', array_keys($rows), true) + 1;
+            $rows = array_slice($rows, 0, $at, true) + $catFields + array_slice($rows, $at, null, true);
+        }
     @endphp
 
     @if ($media->approval_status === 'rejected')

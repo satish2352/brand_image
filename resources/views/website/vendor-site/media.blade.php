@@ -67,18 +67,19 @@
         .md-list .w { grid-column: 1 / -1; }
 
         /* buying card */
-        .md-acts { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
+        .md-acts { display: flex; gap: 8px; margin-top: 18px; }   /* Enquire, Call, WhatsApp in one row */
         .md-price { margin: 18px 0 14px; font-size: 26px; font-weight: 800; line-height: 1; color: #EA580C; }
         .md-price small { font-size: 15px; font-weight: 500; color: #475569; }
         .md-avail { display: flex; gap: 12px; padding: 14px 16px; border-radius: 12px; font-size: 14px; line-height: 1.45; }
         .md-avail i { margin-top: 3px; font-size: 17px; }
         .md-avail b { display: block; font-size: 15px; }
-        .md-acts .vs-btn { min-height: 50px; padding: 6px 10px; line-height: 1.3; text-align: center; }
+        .md-acts .vs-btn { flex: 1 1 0; min-width: 0; min-height: 40px; padding: 4px 8px; gap: 6px; font-size: 14px; line-height: 1.2; text-align: center; white-space: nowrap; }
+        .md-acts .md-enquire { flex-grow: 1.3; }
+        @media (max-width: 420px) { .md-acts { gap: 6px; } .md-acts .vs-btn { font-size: 13px; padding: 4px 6px; gap: 5px; } }
         .md-acts .md-enquire { box-shadow: 0 4px 12px rgba(249,115,22,.35); }
-        .md-two > :only-child { grid-column: 1 / -1; }
-        .md-enquire, .md-enquire:hover { background: #F97316; color: #0F172A; font-size: 16px; }
-        .md-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; }
-        .md-wa, .md-wa:hover { background: #15803D; color: #fff; }
+        .md-acts .md-two { display: contents; }
+        .md-enquire, .md-enquire:hover { background: #F97316; color: #0F172A; }
+                .md-wa, .md-wa:hover { background: #15803D; color: #fff; }
         .md-note { font-size: 13px; color: #475569; line-height: 1.5; margin: 0; }
 
         /* Booking calendar: the one on the Brand Adda media page, in its bordered box. */
@@ -299,7 +300,7 @@
                     <div class="md-ask"><i class="big fa-regular fa-calendar" aria-hidden="true"></i><span>{{ $vendor->display_name }} will tell you which dates are free.</span></div>
                 @endif
                 <div class="md-acts">
-                    <a href="{{ $enquireUrl }}" class="vs-btn md-enquire" id="enquireMain"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i><span>Enquire about this site</span></a>
+                    <a href="{{ $enquireUrl }}" class="vs-btn md-enquire" id="enquireMain" title="Enquire about this site" aria-label="Enquire about this site"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i><span>Enquire</span></a>
                     <div class="md-two">
                         @if ($contact['tel'])<a href="tel:{{ $contact['tel'] }}" class="vs-btn vs-btn-g"><i class="fa-solid fa-phone" aria-hidden="true"></i>Call</a>@endif
                         @if ($contact['whatsapp'])<a href="https://wa.me/{{ $contact['whatsapp'] }}?text={{ rawurlencode($waText) }}" target="_blank" rel="noopener" class="vs-btn md-wa"><i class="fa-brands fa-whatsapp" aria-hidden="true"></i>WhatsApp</a>@endif

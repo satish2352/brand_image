@@ -79,11 +79,19 @@
             });
         });
 
-        // Forms marked data-confirm ask first (the share menu has its own handler in the board).
+        // Forms marked data-confirm (completing a booking, saving photos) ask first in a pop-up
+        // (the share menu has its own handler in the board).
         document.addEventListener('submit', function (e) {
-            if (e.submitter && e.submitter.dataset.confirmTpl) return;
-            const msg = e.target.getAttribute && e.target.getAttribute('data-confirm');
-            if (msg && !window.confirm(msg)) e.preventDefault();
+            const form = e.target;
+            if ((e.submitter && e.submitter.dataset.confirmTpl) || form.dataset.confirmed) return;
+            const msg = form.getAttribute && form.getAttribute('data-confirm');
+            if (!msg) return;
+            e.preventDefault();
+            window.opsAsk({ title: msg, icon: 'warning', confirmButtonText: form.dataset.confirmButton || 'Yes, continue' }).then(function (ok) {
+                if (!ok) return;
+                form.dataset.confirmed = '1';
+                form.submit();
+            });
         });
     </script>
 @endsection
