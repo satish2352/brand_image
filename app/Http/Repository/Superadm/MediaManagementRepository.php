@@ -59,6 +59,10 @@ class MediaManagementRepository
 
     private function applyFilters($query, $filters)
     {
+        // Approved media only: a vendor's pending or rejected submission is handled in
+        // Vendor Approvals, not here. (Brand Adda's own media has no approval status.)
+        $query->where(fn ($q) => $q->whereNull('m.approval_status')->orWhere('m.approval_status', 'approved'));
+
         // 🔍 FILTERS
         if (!empty($filters['vendor_id'])) {
             $query->where('m.vendor_id', $filters['vendor_id']);

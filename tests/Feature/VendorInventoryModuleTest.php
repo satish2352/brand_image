@@ -448,6 +448,24 @@ class VendorInventoryModuleTest extends TestCase
         $this->asAdmin()->get($url(['q' => 'no-such-code-xyz']))->assertOk()->assertSee('No pending media matches');
     }
 
+    public function test_super_admin_media_list_shows_only_approved_media(): void
+    {
+        $approved = $this->makeMedia($this->vendor, ['hoarding_code' => 'APRV001']);
+        $pending  = $this->makeMedia($this->vendor, ['hoarding_code' => 'PEND001', 'approval_status' => 'pending', 'is_active' => 0]);
+        $rejected = $this->makeMedia($this->vendor, ['hoarding_code' => 'REJT001', 'approval_status' => 'rejected', 'is_active' => 0]);
+
+        $html = $this->asAdmin()->get(route('media.list', ['vendor_id' => $this->vendor->id, 'per_page' => 100]))->assertOk()->getContent();
+        $this->assertStringContainsString('APRV001', $html);
+        $this->assertStringNotContainsString('PEND001', $html);     // waiting in Vendor Approvals
+        $this->assertStringNotContainsString('REJT001', $html);
+
+        // "Select all" (bulk actions) works on the same approved-only set.
+        $ids = app(\App\Http\Repository\Superadm\MediaManagementRepository::class)->getFilteredIds(['vendor_id' => $this->vendor->id]);
+        $this->assertContains($approved->id, $ids);
+        $this->assertNotContains($pending->id, $ids);
+        $this->assertNotContains($rejected->id, $ids);
+    }
+
     public function test_vendor_profile_and_password_from_the_header_menu(): void
     {
         // Header menu links to both pages.
