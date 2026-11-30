@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -11,6 +13,17 @@ use Illuminate\Database\Eloquent\Model;
  */
 class PanelNotification extends Model
 {
+    use MassPrunable;
+
+    /** Notifications are kept for 6 months; older ones are deleted by the nightly model:prune. */
+    public const RETENTION_MONTHS = 6;
+
+    /** Notifications older than the retention window (read or not), for model:prune. */
+    public function prunable(): Builder
+    {
+        return static::where('created_at', '<', now()->subMonths(self::RETENTION_MONTHS)->startOfDay());
+    }
+
     protected $fillable = [
         'audience', 'vendor_id', 'type', 'title', 'message', 'link', 'media_id', 'order_id', 'is_read',
     ];

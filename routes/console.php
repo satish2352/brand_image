@@ -45,6 +45,12 @@ Schedule::command('refresh:hoarding-traffic')
     ->withoutOverlapping()
     ->onOneServer();
 
+/* Notifications (admin bell + vendor / admin panels): keep the last 6 months and delete
+   older ones (read or not) every night. See Notification / PanelNotification::prunable. */
+Schedule::command('model:prune', [
+    '--model' => [\App\Models\Notification::class, \App\Models\PanelNotification::class],
+])->dailyAt('02:15');
+
 /* Keep the API usage log bounded (see ApiUsageLog::prunable). */
 Schedule::command('model:prune', ['--model' => [\App\Models\ApiUsageLog::class]])
     ->daily();

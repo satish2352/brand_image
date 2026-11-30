@@ -929,6 +929,30 @@ class VendorInventoryModuleTest extends TestCase
         $this->assertNotNull(VendorActivityLog::find($recent->id));
     }
 
+    public function test_notifications_older_than_six_months_are_deleted_nightly(): void
+    {
+        $panel = fn (string $title, $at, bool $read) => \App\Models\PanelNotification::forceCreate([
+            'audience' => 'vendor', 'vendor_id' => $this->vendor->id, 'type' => 'info', 'title' => $title,
+            'is_read' => $read, 'created_at' => $at, 'updated_at' => $at,
+        ])->id;
+        $oldUnread = $panel('Old unread', now()->subMonths(7), false);
+        $oldRead   = $panel('Old read', now()->subMonths(6)->subDays(2), true);
+        $recent    = $panel('Recent', now()->subMonths(5), false);
+
+        $bell = fn ($at) => DB::table('notifications')->insertGetId(['user_id' => 1, 'order_id' => 1, 'is_read' => 0, 'created_at' => $at, 'updated_at' => $at]);
+        $bellOld = $bell(now()->subMonths(8));
+        $bellNew = $bell(now()->subDays(3));
+
+        $this->artisan('model:prune', ['--model' => [\App\Models\Notification::class, \App\Models\PanelNotification::class]])
+            ->assertSuccessful();
+
+        $this->assertSame([$recent], \App\Models\PanelNotification::whereIn('id', [$oldUnread, $oldRead, $recent])->pluck('id')->all());
+        $this->assertSame([$bellNew], DB::table('notifications')->whereIn('id', [$bellOld, $bellNew])->pluck('id')->all());
+
+        // It runs every night with the scheduler.
+        $this->artisan('schedule:list')->expectsOutputToContain('App\Models\PanelNotification')->assertSuccessful();
+    }
+
     public function test_admin_screens_and_credentials(): void
     {
         $media = $this->makeMedia($this->vendor, ['approval_status' => 'pending', 'is_active' => 0, 'submitted_by_vendor_id' => $this->vendor->id, 'submitted_at' => now()]);
