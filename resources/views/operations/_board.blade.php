@@ -107,6 +107,9 @@
     .ops-check { position: static !important; left: auto !important; opacity: 1 !important; width: 18px; height: 18px; flex: none; margin: 0; accent-color: #F97316; pointer-events: auto !important; }
     .ops-share-btn { min-height: 40px; background: #F97316; color: #0F172A; font-weight: 700; border: 1px solid #F97316; }
     .ops-share-btn:hover { background: #EA580C; border-color: #EA580C; }
+    /* As a link (the bookings table's Open): the vendor panel colours every link orange,
+       which made the text vanish on the orange button. */
+    a.ops-share-btn, a.ops-share-btn:hover, a.ops-share-btn:focus { color: #0F172A !important; text-decoration: none !important; }
     .ops-share-btn.is-again { background: #fff; color: #C2410C; }
     .ops-share-btn.is-again:hover { background: #FFF7ED; }
     .ops-share-row { padding: 6px 4px; }
