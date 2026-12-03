@@ -129,6 +129,43 @@ class VendorInventoryModuleTest extends TestCase
         return $this->withSession(['user_id' => DB::table('users')->value('id') ?? 1, 'name' => 'Test Admin']);
     }
 
+    public function test_installation_photos_page_landmark_filter_and_share(): void
+    {
+        $nearHospital = $this->makeMedia($this->vendor, ['media_title' => 'Near Hospital Site']);
+        $plain        = $this->makeMedia($this->vendor, ['media_title' => 'Plain Site']);
+        $foreign      = $this->makeMedia($this->otherVendor, ['media_title' => 'Other Vendor Site']);
+
+        $hospital = \App\Models\Landmark::create(['landmark_name' => 'Test Hospital ' . Str::random(4), 'is_active' => 1, 'is_deleted' => 0]);
+        $nearHospital->landmarks()->attach($hospital->id);
+
+        $op = MediaOperation::create(['vendor_id' => $this->vendor->id, 'media_id' => $nearHospital->id, 'stage' => 'monitoring']);
+        $op->photos()->create(['stage' => 'installation', 'shot_type' => 'long', 'photo_date' => now()->toDateString(), 'file' => 'operations/test-long.jpg']);
+
+        $this->get(route('vendor.installation-photos'))->assertRedirect(route('vendor.login'));
+
+        $this->asVendor()->get(route('vendor.installation-photos'))
+            ->assertOk()
+            ->assertSee('Near Hospital Site')
+            ->assertSee('Plain Site')
+            ->assertSee('Long Shot')
+            ->assertSee($hospital->landmark_name)
+            ->assertDontSee('Other Vendor Site');
+
+        // Clicking the landmark shows only the media tagged with it.
+        $this->asVendor()->get(route('vendor.installation-photos', ['landmark_id' => $hospital->id]))
+            ->assertOk()->assertSee('Near Hospital Site')->assertDontSee('Plain Site');
+
+        $this->asVendor()->get(route('vendor.installation-photos', ['photos' => 'without']))
+            ->assertOk()->assertSee('Plain Site')->assertDontSee('Near Hospital Site');
+
+        // Share as Excel: a download; another vendor's ticked id is ignored.
+        $this->asVendor()->get(route('vendor.installation-photos.export', ['format' => 'excel', 'ids' => [$nearHospital->id]]))
+            ->assertOk()->assertDownload();
+        $this->asVendor()->get(route('vendor.installation-photos.export', ['format' => 'excel', 'ids' => [$foreign->id]]))
+            ->assertRedirect()->assertSessionHas('error');
+        $this->asVendor()->get(route('vendor.installation-photos.export', ['format' => 'pdf']))->assertNotFound();
+    }
+
     public function test_login_and_panel_access(): void
     {
         $this->get(route('vendor.dashboard'))->assertRedirect(route('vendor.login'));

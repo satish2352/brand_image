@@ -304,6 +304,37 @@ class CampaignController extends Controller
         );
     }
 
+    /**
+     * The vendor panel's Installation Photos deck: same slides as the
+     * shortlist, but each site shows its installation photos (newspaper,
+     * long and close shot) instead of the media's own pictures. A site
+     * without installation photos falls back to its media pictures.
+     *
+     * @param int[]                      $mediaIds
+     * @param array<int, list<string>>   $photoPaths media_id => absolute photo file paths
+     */
+    public function generateInstallationPptFile(array $mediaIds, array $photoPaths): string
+    {
+        $items = $this->pptItemsQuery()
+            ->addSelect(DB::raw('NULL as from_date'), DB::raw('NULL as to_date'), 'm.id as media_id')
+            ->whereIn('m.id', $mediaIds)
+            ->get();
+
+        $order = array_flip(array_values($mediaIds));
+        $items = $items->sortBy(fn ($item) => $order[$item->media_id] ?? PHP_INT_MAX)->values()
+            ->map(function ($item) use ($photoPaths) {
+                $item->ppt_paths = $photoPaths[$item->media_id] ?? [];
+
+                return $item;
+            });
+
+        return $this->buildPpt(
+            ['Installation ', 'Photos'],
+            count($mediaIds) . ' Site' . (count($mediaIds) === 1 ? '' : 's') . ' - ' . now()->format('d M Y'),
+            $items
+        );
+    }
+
     /** Everything a media slide shows, keyed off media_management as m. */
     private function pptItemsQuery(): \Illuminate\Database\Query\Builder
     {
@@ -421,7 +452,20 @@ class CampaignController extends Controller
             /* ---------- PICTURES : LEFT ---------- */
             $images = [];
 
-            foreach (explode(',', (string) $item->all_images) as $stored) {
+            // Installation deck: the operation photos come first, as full paths.
+            foreach ($item->ppt_paths ?? [] as $path) {
+                $prepared = $this->pptImageFromPath($path, $tempPaths);
+
+                if ($prepared !== null) {
+                    $images[] = $prepared;
+                }
+
+                if (count($images) === 4) {
+                    break;
+                }
+            }
+
+            foreach ($images === [] ? explode(',', (string) $item->all_images) : [] as $stored) {
                 $prepared = $this->pptImage($stored, $tempPaths);
 
                 if ($prepared !== null) {
@@ -913,7 +957,13 @@ class CampaignController extends Controller
             return null;
         }
 
-        $source = storage_path('app/public/upload/images/media/' . basename($stored));
+        return $this->pptImageFromPath(storage_path('app/public/upload/images/media/' . basename($stored)), $tempPaths);
+    }
+
+    /** Prepare any image file on disk for a slide (resized, JPEG/PNG), or null. */
+    private function pptImageFromPath(string $source, array &$tempPaths): ?array
+    {
+        $stored = $source;
 
         if (!is_file($source) || !is_readable($source)) {
             return null;
