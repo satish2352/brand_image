@@ -5,11 +5,8 @@
 
 @section('styles')
     <style>
-        .ip-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-        .vp-body .ip-chip { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border: 1px solid #CBD5E1; border-radius: 999px; background: #fff; color: #0F172A; font-size: 13px; font-weight: 600; text-decoration: none; }
-        .vp-body .ip-chip:hover { border-color: #F97316; color: #0F172A; text-decoration: none; }
-        .vp-body .ip-chip.active { background: #F97316; border-color: #F97316; color: #0F172A; }
-        .ip-chip small { font-weight: 700; opacity: .7; }
+        .ip-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 16px; align-items: end; }
+        @media (max-width: 820px) { .ip-filters { grid-template-columns: 1fr; } }
         .ip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; padding: 20px; }
         .ip-card { border: 1px solid #E5E7EB; border-radius: 12px; overflow: hidden; background: #fff; display: flex; flex-direction: column; position: relative; }
         .ip-card.is-ticked { border-color: #F97316; box-shadow: 0 0 0 2px #FED7AA; }
@@ -54,33 +51,36 @@
         $photoTabs = ['' => ['All media', $total], 'with' => ['With installation photos', $withPhotos], 'without' => ['No photos yet', $total - $withPhotos]];
     @endphp
 
-    {{-- Landmark filter: click Hospital, School, ... to see only the media near it. --}}
-    <section class="vp-card vp-card-pad">
-        <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-bottom:14px">
-            <div>
-                <h2 class="vp-h2">Filter by landmark</h2>
-                <div class="vp-muted" style="margin-top:2px">Click a landmark to see the media tagged with it.</div>
+    {{-- Category and Landmark dropdowns: picking one loads the matching media at once. --}}
+    <form class="vp-card vp-card-pad" method="GET" action="{{ route('vendor.installation-photos') }}" id="ipFilters" role="search" aria-label="Filter media">
+        @if ($f['photos'])<input type="hidden" name="photos" value="{{ $f['photos'] }}">@endif
+        <div style="margin-bottom:14px">
+            <h2 class="vp-h2">Filter media</h2>
+            <div class="vp-muted" style="margin-top:2px">Choose a category or a landmark (Hospital, School, ...) to see the media for it.</div>
+        </div>
+        <div class="ip-filters">
+            <div><label class="vp-label" for="ip-cat">Category</label>
+                <select id="ip-cat" name="category_id" class="vp-input ip-auto">
+                    <option value="">All categories</option>
+                    @foreach ($categories as $c)
+                        <option value="{{ $c->id }}" @selected((int) $f['category_id'] === (int) $c->id)>{{ $c->category_name }} ({{ $c->media_count }})</option>
+                    @endforeach
+                </select></div>
+            <div><label class="vp-label" for="ip-lm">Landmark</label>
+                <select id="ip-lm" name="landmark_id" class="vp-input ip-auto" @disabled($landmarkTabs->isEmpty() && !$f['landmark_id'])>
+                    <option value="">{{ $landmarkTabs->isEmpty() ? 'No landmarks on these media' : 'All landmarks' }}</option>
+                    @foreach ($landmarkTabs as $lm)
+                        <option value="{{ $lm->id }}" @selected((int) $f['landmark_id'] === (int) $lm->id)>{{ $lm->landmark_name }} ({{ $lm->media_count }})</option>
+                    @endforeach
+                </select></div>
+            <div><label class="vp-label" for="ip-q">Search</label>
+                <input id="ip-q" type="search" name="q" class="vp-input" placeholder="Code, title, area, town" value="{{ $f['q'] }}"></div>
+            <div class="vp-grid-actions">
+                <a href="{{ route('vendor.installation-photos') }}" class="vp-btn vp-btn-g">Reset</a>
+                <button type="submit" class="vp-btn vp-btn-n">Filter</button>
             </div>
-            <form method="GET" action="{{ route('vendor.installation-photos') }}" class="vp-search" role="search">
-                @foreach (array_filter(['landmark_id' => $f['landmark_id'], 'photos' => $f['photos']]) as $k => $v)
-                    <input type="hidden" name="{{ $k }}" value="{{ $v }}">
-                @endforeach
-                <label for="ip-q" class="sr-only">Search media</label>
-                <input id="ip-q" type="search" name="q" class="vp-input" placeholder="Search code, title, area, town" value="{{ $f['q'] }}">
-                <button type="submit" class="vp-btn vp-btn-n"><i class="fa-solid fa-magnifying-glass"></i></button>
-            </form>
         </div>
-        <div class="ip-chips" role="list">
-            <a href="{{ $url(['landmark_id' => '']) }}" class="ip-chip {{ $f['landmark_id'] ? '' : 'active' }}" role="listitem">All landmarks</a>
-            @forelse ($landmarkTabs as $lm)
-                <a href="{{ $url(['landmark_id' => $lm->id]) }}" class="ip-chip {{ (int) $f['landmark_id'] === (int) $lm->id ? 'active' : '' }}" role="listitem">
-                    <i class="fa-solid fa-location-dot" aria-hidden="true"></i>{{ $lm->landmark_name }} <small>{{ $lm->media_count }}</small>
-                </a>
-            @empty
-                <span class="vp-muted">None of your media has a landmark yet. Add landmarks on the media's Edit page.</span>
-            @endforelse
-        </div>
-    </section>
+    </form>
 
     <section class="vp-card" style="margin-top:18px">
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #E5E7EB">
@@ -216,6 +216,15 @@
                         Swal.fire({ icon: 'info', title: 'Preparing the PPT', text: 'The download starts in a moment. A long list can take a minute.', timer: 3500, showConfirmButton: false });
                     }
                     window.location.href = exportUrl.replace('__F__', b.dataset.format) + (params.toString() ? '?' + params : '');
+                });
+            });
+
+            // Category / Landmark: show the matching media as soon as one is picked.
+            // A new category gets its own landmark list, so the landmark resets.
+            document.querySelectorAll('#ipFilters .ip-auto').forEach(function (sel) {
+                sel.addEventListener('change', function () {
+                    if (sel.id === 'ip-cat') document.getElementById('ip-lm').value = '';
+                    sel.form.submit();
                 });
             });
 

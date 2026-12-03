@@ -155,6 +155,15 @@ class VendorInventoryModuleTest extends TestCase
         $this->asVendor()->get(route('vendor.installation-photos', ['landmark_id' => $hospital->id]))
             ->assertOk()->assertSee('Near Hospital Site')->assertDontSee('Plain Site');
 
+        // Category dropdown: media of another category drop out.
+        if ($otherCategory = DB::table('category')->where('id', '!=', $this->template->category_id)->value('id')) {
+            $plain->forceFill(['category_id' => $otherCategory])->save();
+            $this->asVendor()->get(route('vendor.installation-photos', ['category_id' => $this->template->category_id]))
+                ->assertOk()->assertSee('Near Hospital Site')->assertDontSee('Plain Site');
+            $this->asVendor()->get(route('vendor.installation-photos', ['category_id' => $otherCategory]))
+                ->assertOk()->assertSee('Plain Site')->assertDontSee('Near Hospital Site');
+        }
+
         $this->asVendor()->get(route('vendor.installation-photos', ['photos' => 'without']))
             ->assertOk()->assertSee('Plain Site')->assertDontSee('Near Hospital Site');
 

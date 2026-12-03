@@ -16,8 +16,8 @@ use Maatwebsite\Excel\Facades\Excel;
 /**
  * Installation Photos: every media the vendor has added, with the installation
  * photos Brand Adda uploaded on the Operations board (newspaper / long / close
- * shot). The landmark chips (Hospital, School, ...) narrow the list to the
- * media tagged with that landmark, and the Share button downloads the list
+ * shot). The Category and Landmark dropdowns (Hospital, School, ...) narrow
+ * the list, and the Share button downloads the list
  * (or only the ticked media) as the Excel quotation or the PPT deck.
  */
 class InstallationPhotosController extends Controller
@@ -68,7 +68,8 @@ class InstallationPhotosController extends Controller
         return view('vendor.installation-photos.index', [
             'media'        => $media,
             'filters'      => $filters,
-            'landmarkTabs' => $this->landmarkTabs($vendorId),
+            'categories'   => $this->categoryOptions($vendorId),
+            'landmarkTabs' => $this->landmarkTabs($vendorId, (int) $filters['category_id']),
             'withPhotos'   => $this->query($vendorId, ['photos' => 'with'] + $filters)->count(),
             'total'        => $this->query($vendorId, ['photos' => ''] + $filters)->count(),
         ]);
@@ -112,6 +113,7 @@ class InstallationPhotosController extends Controller
     private function filters(Request $request): array
     {
         return [
+            'category_id' => (int) $request->query('category_id', 0) ?: '',
             'landmark_id' => (int) $request->query('landmark_id', 0) ?: '',
             'q'           => trim((string) $request->query('q', '')),
             'photos'      => in_array($request->query('photos'), ['with', 'without'], true) ? $request->query('photos') : '',
@@ -136,6 +138,7 @@ class InstallationPhotosController extends Controller
             ->leftJoin('category as cat', 'cat.id', '=', 'm.category_id')
             ->where('m.vendor_id', $vendorId)
             ->where('m.is_deleted', 0)
+            ->when($filters['category_id'] ?? '', fn ($q, $categoryId) => $q->where('m.category_id', $categoryId))
             ->when($filters['landmark_id'] ?? '', fn ($q, $landmarkId) => $q->whereExists(fn ($s) => $s
                 ->select(DB::raw(1))->from('media_landmark as ml')
                 ->whereColumn('ml.media_id', 'm.id')->where('ml.landmark_id', $landmarkId)))
@@ -221,8 +224,23 @@ class InstallationPhotosController extends Controller
             ->all();
     }
 
-    /** The landmarks used on this vendor's media, with how many media each has. */
-    private function landmarkTabs(int $vendorId)
+    /** The categories of this vendor's media, with how many media each has. */
+    private function categoryOptions(int $vendorId)
+    {
+        return DB::table('media_management as m')
+            ->join('category as cat', 'cat.id', '=', 'm.category_id')
+            ->where('m.vendor_id', $vendorId)
+            ->where('m.is_deleted', 0)
+            ->groupBy('cat.id', 'cat.category_name')
+            ->orderBy('cat.category_name')
+            ->get(['cat.id', 'cat.category_name', DB::raw('COUNT(m.id) as media_count')]);
+    }
+
+    /**
+     * The landmarks used on this vendor's media (within the chosen category,
+     * if any), with how many media each has.
+     */
+    private function landmarkTabs(int $vendorId, int $categoryId = 0)
     {
         return DB::table('media_landmark as ml')
             ->join('landmark as l', 'l.id', '=', 'ml.landmark_id')
@@ -230,6 +248,7 @@ class InstallationPhotosController extends Controller
             ->where('m.vendor_id', $vendorId)
             ->where('m.is_deleted', 0)
             ->where('l.is_deleted', 0)
+            ->when($categoryId, fn ($q) => $q->where('m.category_id', $categoryId))
             ->groupBy('l.id', 'l.landmark_name')
             ->orderBy('l.landmark_name')
             ->get(['l.id', 'l.landmark_name', DB::raw('COUNT(DISTINCT m.id) as media_count')]);
