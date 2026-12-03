@@ -158,11 +158,18 @@
                               g.items.length + '</div>',
                         iconSize: [34, 34], iconAnchor: [17, 17], popupAnchor: [0, -16]
                     });
-                    const list = g.items.map(card).join('<hr style="margin:10px 0;border:0;border-top:1px solid #E5E7EB;">');
+                    // Cards side by side, as on the search page's map: up to 3 in
+                    // view, the rest reached by scrolling sideways.
+                    const list = g.items.map(function (m) {
+                        return '<div style="flex:0 0 160px;width:160px;">' + card(m).replace('min-width:170px;', '') + '</div>';
+                    }).join('');
+                    const rowWidth = Math.min(g.items.length, 3) * 170 + 20;
                     marker = L.marker([g.lat, g.lng], { icon: icon, title: g.items.length + ' hoardings at this spot' })
-                        .bindPopup('<div style="font:700 12px Montserrat,sans-serif;color:#64748B;margin-bottom:8px;">' +
-                                   g.items.length + ' hoardings at this spot</div>' +
-                                   '<div style="max-height:300px;overflow-y:auto;padding-right:4px;">' + list + '</div>');
+                        .bindPopup('<div style="max-width:' + rowWidth + 'px;">' +
+                                   '<div style="font:700 12px Montserrat,sans-serif;color:#64748B;margin-bottom:8px;">' +
+                                   g.items.length + ' hoardings at this spot' + (g.items.length > 3 ? ' — scroll to see all →' : '') + '</div>' +
+                                   '<div style="display:flex;gap:10px;overflow-x:auto;padding:2px 2px 8px;scrollbar-width:thin;">' + list + '</div>' +
+                                   '</div>', { maxWidth: 560 });
                 }
                 marker.addTo(map);
                 bounds.push([g.lat, g.lng]);
