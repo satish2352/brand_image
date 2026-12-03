@@ -231,11 +231,11 @@
             <div class="modal-dialog modal-dialog-centered" role="document">
                 <form method="POST" action="{{ route('admin.vendor.approvals.reject', $media->id) }}" class="modal-content" style="border-radius:12px;overflow:hidden">
                     @csrf
-                    <div class="modal-header" style="background:#DC2626;color:#fff">
-                        <h5 class="modal-title" id="rejectModalTitle" style="color:#fff;font-weight:600">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="rejectModalTitle" style="color:#B91C1C;font-weight:600">
                             {{ $status === 'approved' ? 'Withdraw approval' : 'Reject media' }} · {{ $code }}
                         </h5>
-                        <button type="button" class="close" data-dismiss="modal" aria-label="Close" style="color:#fff;opacity:1">
+                        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                             <span aria-hidden="true">&times;</span>
                         </button>
                     </div>

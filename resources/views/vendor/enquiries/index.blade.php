@@ -116,7 +116,7 @@
         <div class="modal fade" id="enquiryModal" tabindex="-1" role="dialog" aria-labelledby="enquiryTitle" aria-hidden="true">
             <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
                 <div class="modal-content" style="overflow:hidden">
-                    <div style="padding:20px 24px;border-bottom:1px solid #F1F5F9;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-start">
+                    <div style="background:#fce7eb;padding:20px 24px;border-bottom:1px solid #F1F5F9;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-start">
                         <div>
                             <h2 class="vp-h2" id="enquiryTitle">{{ $selected->name }}</h2>
                             <div class="vp-muted" style="margin-top:4px">Received {{ $selected->created_at->format('d M Y, h:i A') }} · {{ $selected->created_at->diffForHumans() }}</div>

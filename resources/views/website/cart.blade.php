@@ -269,6 +269,7 @@
 
         .campaign-modal-header {
             padding: 18px 26px;
+            background-color: #fce7eb;
             display: flex;
             justify-content: space-between;
             align-items: center;

@@ -9023,3 +9023,23 @@ body:has(.bi-contact) .bi-contact {
     color: var(--brand-orange);
     text-decoration: underline;
 }
+
+/* Every modal header uses the light brand tint. */
+.modal-header,
+#authModal .modal-header {
+    background-color: #fce7eb;
+}
+
+#authModal .modal-header {
+    border-bottom-color: rgba(227, 24, 55, .12);
+}
+
+/* The header is light now, so the close glyph stays dark (no invert). */
+#authModal .btn-close {
+    filter: none;
+}
+
+#authModal .btn-close:hover,
+#authModal .btn-close:focus {
+    background-color: rgba(227, 24, 55, .10);
+}

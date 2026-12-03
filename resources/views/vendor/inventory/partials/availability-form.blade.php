@@ -9,7 +9,7 @@
 @endphp
 <form method="POST" action="{{ route('vendor.availability.update', $media->id) }}">
     @csrf
-    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px;border-bottom:1px solid #E5E7EB">
+    <div style="background:#fce7eb;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px;border-bottom:1px solid #E5E7EB">
         <div>
             <h2 id="availabilityTitle" style="margin:0;font-size:20px;font-weight:800">Update Availability</h2>
             <div class="vp-muted" style="margin-top:4px">{{ $media->display_code }} · {{ $media->media_title }}</div>

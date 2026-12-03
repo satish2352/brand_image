@@ -507,3 +507,8 @@ input:checked+.slider:before {
 .is-invalid + .select2-container--default .select2-selection--single {
     border-color: #dc3545;
 }
+
+/* Every modal header uses the light brand tint. */
+.modal-header {
+    background-color: #fce7eb;
+}

@@ -212,6 +212,11 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    /* Light brand tint, bleeding to the card's edges past its 24px padding. */
+    margin: -24px -24px 16px;
+    padding: 16px 24px;
+    border-radius: 18px 18px 0 0;
+    background-color: #fce7eb;
 }
 
 .share-modal-head h5 {
