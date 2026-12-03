@@ -1,7 +1,7 @@
 @extends('vendor.layout')
-@section('title', 'Installation Photos')
-@section('crumb', 'Vendor Panel / Installation Photos')
-@section('heading', 'Installation Photos')
+@section('title', 'Share Data to User')
+@section('crumb', 'Vendor Panel / Share Data to User')
+@section('heading', 'Share Data to User')
 
 @section('styles')
     <style>

@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
 
 /**
- * Installation Photos: every media the vendor has added, with the installation
+ * Share Data to User (formerly Installation Photos): every media the vendor has added, with the installation
  * photos Brand Adda uploaded on the Operations board (newspaper / long / close
  * shot). The Category and Landmark dropdowns (Hospital, School, ...) narrow
  * the list, and the Share button downloads the list

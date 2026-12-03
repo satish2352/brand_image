@@ -65,7 +65,7 @@ Route::prefix('vendor-panel')->name('vendor.')->group(function () {
         // The vendor may also send the uploaded photos to the user (WhatsApp / email); uploading stays with Brand Adda.
         Route::post('operations/{id}/share', [Vendor\OperationsController::class, 'share'])->whereNumber('id')->name('operations.share');
 
-        // Installation Photos: the vendor's media with their installation photos, landmark
+        // Share Data to User: the vendor's media with their installation photos, landmark
         // filter, and Share as Excel / PPT (filtered list or ticked media).
         Route::get('installation-photos', [Vendor\InstallationPhotosController::class, 'index'])->name('installation-photos');
         Route::get('installation-photos/export/{format}', [Vendor\InstallationPhotosController::class, 'export'])
