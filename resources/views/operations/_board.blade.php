@@ -167,7 +167,7 @@
     {{-- ================= STAGE STEP BAR ================= --}}
     <nav class="ops-steps" aria-label="Operation stages">
         @foreach ($stageLabels as $key => $label)
-            <a href="{{ $link(['stage' => $key, 'q' => request('q')]) }}" class="ops-step {{ $key === $stage ? 'is-on' : '' }}" @if ($key === $stage) aria-current="page" @endif>
+            <a href="{{ $link(['stage' => $key, 'q' => request('q')]) }}" class="ops-step {{ $key === $stage ? 'is-on' : '' }}" data-stage="{{ $key }}" @if ($key === $stage) aria-current="page" @endif>
                 <span class="ops-step-no">Step {{ $loop->iteration }}</span>
                 <span class="ops-step-ico"><i class="{{ $stageInfo[$key][0] }}" aria-hidden="true"></i></span>
                 <span class="ops-step-txt"><b>{{ $label }}</b><small>{{ $stageInfo[$key][1] }}</small></span>
@@ -386,7 +386,7 @@
                                     $uploaded = collect($sets)->flatten()->count();
                                     $sharedAll = $uploaded > 0 && collect($sets)->flatten()->every(fn ($p) => $p->shared_at);
                                 @endphp
-                                <button type="button" class="ops-tab {{ $openTab === $ps ? 'is-on' : '' }}" role="tab" aria-selected="{{ $openTab === $ps ? 'true' : 'false' }}" data-tab="ops-tab-{{ $ps }}">
+                                <button type="button" class="ops-tab {{ $openTab === $ps ? 'is-on' : '' }}" role="tab" aria-selected="{{ $openTab === $ps ? 'true' : 'false' }}" data-tab="ops-tab-{{ $ps }}" data-stage="{{ $ps }}">
                                     {{ $pl }}
                                     @if ($uploaded)
                                         <span class="ops-pill" style="{{ $sharedAll ? 'background:#DCFCE7;color:#166534' : 'background:#FFEDD5;color:#9A3412' }}">{{ $sharedAll ? ($noUser ? 'Saved' : 'Shared') : $uploaded . ' uploaded' }}</span>
@@ -817,6 +817,11 @@
         const box = tab.closest('.ops-card');
         box.querySelectorAll('.ops-tab').forEach(function (t) { const on = t === tab; t.classList.toggle('is-on', on); t.setAttribute('aria-selected', on ? 'true' : 'false'); });
         box.querySelectorAll('.ops-tabpanel').forEach(function (p) { p.hidden = p.id !== tab.dataset.tab; });
+
+        // Highlight the matching step card at the top (Step 2 Installation, 3 Monitoring, 4 End Date).
+        document.querySelectorAll('.ops-steps .ops-step').forEach(function (s) {
+            s.classList.toggle('is-on', s.dataset.stage === tab.dataset.stage);
+        });
     });
 </script>
 
