@@ -235,6 +235,8 @@ class VendorInventoryModuleTest extends TestCase
         $this->assertSame(0, (int) $media->is_active);
 
         $this->assertTrue(PanelNotification::forAdmin()->where('type', 'media_submitted')->where('media_id', $media->id)->exists());
+        // Adding media sends Brand Adda one notification, not "added" and "submitted" both.
+        $this->assertSame(1, PanelNotification::forAdmin()->where('media_id', $media->id)->count());
         $this->assertTrue(VendorActivityLog::where('media_id', $media->id)->where('action', 'Media Submitted for Approval')->exists());
 
         // Not activatable until approved.

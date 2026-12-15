@@ -116,10 +116,9 @@ class MediaController extends Controller
         $code = VendorAudit::codeOf($media);
         VendorAudit::vendorDid($vendor, 'Media Added', ['Vendor' => $vendor->vendor_name], $media);
         VendorAudit::vendorDid($vendor, 'Media Submitted for Approval', ['Submission status' => 'Pending Approval'], $media);
-        VendorAudit::notifyAdmin('media_added', 'Media added by ' . $vendor->vendor_name,
+        // One notification for Brand Adda: adding media always submits it for approval.
+        VendorAudit::notifyAdmin('media_submitted', 'New media added by ' . $vendor->vendor_name . ' – waiting for approval',
             $code . ' · ' . $media->media_title, route('admin.vendor.approvals.show', $media->id), $vendor->id, $media->id);
-        VendorAudit::notifyAdmin('media_submitted', 'New media submitted for approval',
-            $vendor->vendor_name . ' submitted ' . $code . ' · ' . $media->media_title . '.', route('admin.vendor.approvals.show', $media->id), $vendor->id, $media->id);
 
         // Back to the Media Management list, where the new media shows as Pending Approval.
         return redirect()->route('vendor.inventory')
