@@ -317,7 +317,8 @@
                                 </div>
                                 <div class="col-md-6 mb-3">
                                     <label>Mobile Number <span class="text-danger">*</span></label>
-                                    <input type="text" name="signup_mobile_number"
+                                    <input type="tel" name="signup_mobile_number" maxlength="10" inputmode="numeric"
+                                        autocomplete="tel-national" placeholder="10 digit mobile number"
                                         class="form-control @error('signup_mobile_number') is-invalid @enderror"
                                         value="{{ old('signup_mobile_number') }}">
                                     @error('signup_mobile_number')
@@ -364,9 +365,12 @@
             this.value = this.value.replace(/[^A-Za-z\s]/g, '');
             clearError($(this));
         });
-        // Mobile → only digits
+        // Mobile → digits only, must start with 6-9, at most 10 digits (also cleans pasted numbers)
         $('input[name="signup_mobile_number"]').on('input', function() {
-            this.value = this.value.replace(/[^0-9]/g, '');
+            let v = this.value.replace(/[^0-9]/g, '');
+            if (v.length > 10 && /^(91|0)/.test(v)) v = v.replace(/^(91|0)/, ''); // pasted +91 / 0 prefix
+            v = v.replace(/^[0-5]+/, '');
+            this.value = v.slice(0, 10);
             clearError($(this));
         });
         // Email → clear error while typing
@@ -547,7 +551,7 @@
 
             $.validator.addMethod("mobileIN", function(value, element) {
                 return this.optional(element) || /^[6-9][0-9]{9}$/.test(value);
-            }, "Enter a valid 10 digit mobile number");
+            }, "Enter a valid 10 digit mobile number starting with 6, 7, 8 or 9");
 
             /* ===== Validation ===== */
 

@@ -143,7 +143,8 @@ class HordingBookController extends Controller
         $request->validate([
             'signup_name'          => 'required|string|min:3|max:255',
             'signup_email'         => 'required|email|max:255',
-            'signup_mobile_number' => 'required|digits_between:10,12',
+            // Indian mobile: exactly 10 digits, starting with 6, 7, 8 or 9.
+            'signup_mobile_number' => ['required', 'regex:/^[6-9][0-9]{9}$/'],
 
             'media_id'     => 'required',
             'from_date'    => 'required|date',
@@ -152,6 +153,9 @@ class HordingBookController extends Controller
             'total_amount' => 'required|numeric|min:0',
             'gst_amount'   => 'required|numeric|min:0',
             'grand_total'  => 'required|numeric|min:0',
+        ], [
+            'signup_mobile_number.required' => 'Mobile number is required',
+            'signup_mobile_number.regex'    => 'Enter a valid 10 digit mobile number starting with 6, 7, 8 or 9',
         ]);
 
         // A vendor's pending or rejected media cannot be booked.
