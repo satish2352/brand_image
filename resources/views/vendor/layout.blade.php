@@ -50,7 +50,12 @@
     <div class="vp-backdrop" id="vpBackdrop" hidden></div>
     <div class="vp-shell">
         <aside class="vp-side" id="vpSide">
-            <img src="{{ asset('assets/img/logo/brand_adda_light.png') }}" alt="Brand Adda" class="vp-side-logo">
+            {{-- The vendor's own logo on top; Brand Adda moves to a small "Powered by" in the footer. --}}
+            @if ($vendor->logo_url)
+                <div class="vp-side-logo vp-side-logo-vendor"><img src="{{ $vendor->logo_url }}" alt="{{ $vendor->display_name }}"></div>
+            @else
+                <div class="vp-side-logo vp-side-logo-name" title="{{ $vendor->display_name }}">{{ $vendor->display_name }}</div>
+            @endif
             <div class="vp-side-tag">Vendor Panel</div>
             <div class="vp-vendor-chip">
                 <div class="vp-mono">
@@ -83,7 +88,10 @@
                     </a>
                 @endforeach
             </nav>
-            <div class="vp-side-foot">Powered by Brand Adda</div>
+            <a href="{{ url('/') }}" class="vp-side-foot" target="_blank" rel="noopener" title="Brand Adda – Maharashtra’s Outdoor Media Platform">
+                <span>Powered by</span>
+                <img src="{{ asset('assets/img/logo/brand_adda_light.png') }}" alt="Brand Adda">
+            </a>
         </aside>
 
         <main class="vp-main">
