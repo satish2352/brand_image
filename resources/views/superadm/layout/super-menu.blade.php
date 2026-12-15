@@ -106,6 +106,14 @@
     .nav-item.has-sub.open .submenu {
         display: block;
     }
+
+    /* An open group (Master, Vendors, Reports): its links sit on a light teal panel. */
+    .sidebar-nav #sidebarnav .nav-item.has-sub.open > .submenu {
+        background-color: #E6F4F5;
+        border-radius: 0 0 10px 10px;
+        margin: 0 4px 8px;
+        padding: 6px 0;
+    }
 </style>
 <nav class="sidebar-nav">
     <ul id="sidebarnav">
