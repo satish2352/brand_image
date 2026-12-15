@@ -18,6 +18,13 @@ use PhpOffice\PhpPresentation\Style\Fill;
 
 class CampaignController extends Controller
 {
+    /**
+     * A deck made for a vendor carries the vendor's brand instead of Brand Adda's:
+     * ['logo' => absolute file path or null, 'name' => company name, 'contact' => email / mobile].
+     * Set only while one such deck is being built.
+     */
+    private ?array $pptBrand = null;
+
     protected $campaignService;
 
     public function __construct(CampaignService $campaignService)
@@ -342,7 +349,18 @@ class CampaignController extends Controller
      *
      * @param list<array{label:string, paths:list<string>}> $slides from VendorOperationsService::pptSlides()
      */
-    public function generateOperationPptFile(int $mediaId, string $subtitle, array $slides): string
+    public function generateOperationPptFile(int $mediaId, string $subtitle, array $slides, ?array $brand = null): string
+    {
+        $this->pptBrand = $brand;
+
+        try {
+            return $this->operationPpt($mediaId, $subtitle, $slides);
+        } finally {
+            $this->pptBrand = null;
+        }
+    }
+
+    private function operationPpt(int $mediaId, string $subtitle, array $slides): string
     {
         $base = $this->pptItemsQuery()
             ->addSelect(DB::raw('NULL as from_date'), DB::raw('NULL as to_date'), 'm.id as media_id')
@@ -422,15 +440,18 @@ class CampaignController extends Controller
         /* =====================================================
         SLIDE 1 : WELCOME — the designed cover, full bleed
         ===================================================== */
-        $this->pptFullBleed(
-            $ppt->getActiveSlide(),
-            public_path('assets/img/brand_adda_welcome.png')
-        );
+        // A vendor's deck has no Brand Adda welcome / thank-you artwork: it opens on the title slide.
+        if (!$this->pptBrand) {
+            $this->pptFullBleed(
+                $ppt->getActiveSlide(),
+                public_path('assets/img/brand_adda_welcome.png')
+            );
+        }
 
         /* =====================================================
         SLIDE 2 : CAMPAIGN NAME
         ===================================================== */
-        $cover = $ppt->createSlide();
+        $cover = $this->pptBrand ? $ppt->getActiveSlide() : $ppt->createSlide();
 
         $this->pptChrome($cover);
 
@@ -561,10 +582,12 @@ class CampaignController extends Controller
         /* =====================================================
         LAST SLIDE : THANK YOU — the designed closer, full bleed
         ===================================================== */
-        $this->pptFullBleed(
-            $ppt->createSlide(),
-            public_path('assets/img/brand_adda_thankyou.png')
-        );
+        if (!$this->pptBrand) {
+            $this->pptFullBleed(
+                $ppt->createSlide(),
+                public_path('assets/img/brand_adda_thankyou.png')
+            );
+        }
         /* ================= RETURN BINARY ================= */
         // Written straight to disk rather than through an output buffer: a
         // deck of several hundred slides runs to 100 MB+, and buffering it
@@ -767,10 +790,16 @@ class CampaignController extends Controller
     {
         // The .png rather than the .webp twin: PowerPoint before 365 cannot
         // draw WebP, and a logo that fails to render is worse than no logo.
-        $logo = public_path('assets/img/logo/brand_adda.png');
+        $brand = $this->pptBrand;
+        $logo  = $brand ? (string) ($brand['logo'] ?? '') : public_path('assets/img/logo/brand_adda.png');
+        $footLeft  = $brand ? (string) ($brand['name'] ?? '') : 'brand-adda.co.in';
+        $footRight = $brand ? (string) ($brand['contact'] ?? '') : "Maharashtra's Outdoor Media Platform";
 
         $cached = $this->pptCachePath('chrome', [
+            $logo,
             is_file($logo) ? (string) @filemtime($logo) : 'no-logo',
+            $footLeft,
+            $footRight,
         ]);
 
         if ($cached === null) {
@@ -797,8 +826,12 @@ class CampaignController extends Controller
             $mark = @imagecreatefromstring((string) @file_get_contents($logo));
 
             if ($mark !== false) {
-                $logoH = (int) round(34 * $r);
+                $logoH = (int) round(($brand ? 44 : 34) * $r);
                 $logoW = (int) round($logoH * (imagesx($mark) / imagesy($mark)));
+                if ($logoW > (int) round(220 * $r)) { // a very wide logo is kept inside the top-left corner
+                    $logoW = (int) round(220 * $r);
+                    $logoH = (int) round($logoW * (imagesy($mark) / imagesx($mark)));
+                }
 
                 imagecopyresampled(
                     $canvas,
@@ -835,9 +868,9 @@ class CampaignController extends Controller
             $size     = 8 * $r;
             $baseline = (int) round(518 * $r);
 
-            imagettftext($canvas, $size, 0, (int) round(self::PPT_MARGIN * $r), $baseline, $navy, $textFont, 'brand-adda.co.in');
+            imagettftext($canvas, $size, 0, (int) round(self::PPT_MARGIN * $r), $baseline, $navy, $textFont, $footLeft);
 
-            $tag = "Maharashtra's Outdoor Media Platform";
+            $tag = $footRight;
             $box = imagettfbbox($size, 0, $textFont, $tag);
 
             imagettftext(

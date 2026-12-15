@@ -409,7 +409,8 @@ class VendorOperationsService
      * Build the Operations PPT for one booking. Returns [file path, download
      * name], or null when the booking has no photos yet.
      */
-    public function buildPpt(MediaOperation $op): ?array
+    /** $brandAs: export from the vendor panel carries this vendor's logo and name instead of Brand Adda's. */
+    public function buildPpt(MediaOperation $op, ?Vendor $brandAs = null): ?array
     {
         $slides = $this->pptSlides($op);
         if (!$slides) {
@@ -423,7 +424,11 @@ class VendorOperationsService
 
         \App\Http\Controllers\Website\CampaignController::allowLongPptExport();
         $file = app(\App\Http\Controllers\Website\CampaignController::class)
-            ->generateOperationPptFile($op->media_id, $subtitle, $slides);
+            ->generateOperationPptFile($op->media_id, $subtitle, $slides, $brandAs ? [
+                'logo'    => $brandAs->logo && Storage::disk('public')->exists($brandAs->logo) ? Storage::disk('public')->path($brandAs->logo) : null,
+                'name'    => $brandAs->display_name,
+                'contact' => implode(' · ', array_filter([$brandAs->mobile, $brandAs->email])),
+            ] : null);
 
         $name = 'Operation_Photos_' . preg_replace('/[^A-Za-z0-9_-]/', '_', $code . '_' . ($detail->order_no ?? $op->id)) . '.pptx';
 

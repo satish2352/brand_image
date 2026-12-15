@@ -167,7 +167,7 @@ class OperationsController extends Controller
     public function exportPpt(int $operationId)
     {
         $vendor = auth('vendor')->user();
-        $deck   = $this->ops->buildPpt($this->ops->findOwned($vendor->id, $operationId));
+        $deck   = $this->ops->buildPpt($this->ops->findOwned($vendor->id, $operationId), $vendor); // the vendor's own logo
 
         if (!$deck) {
             return back()->with('error', 'No photos have been uploaded for this booking yet.');
