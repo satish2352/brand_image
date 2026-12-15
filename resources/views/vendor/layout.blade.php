@@ -50,14 +50,12 @@
     <div class="vp-backdrop" id="vpBackdrop" hidden></div>
     <div class="vp-shell">
         <aside class="vp-side" id="vpSide">
-            {{-- The vendor's own logo on top; Brand Adda moves to a small "Powered by" in the footer. --}}
+            {{-- The vendor's own logo, shown once on top (the card below then shows only the name and ID).
+                 Without a logo, the card's initials tile stands in for it. Brand Adda is a small "Powered by" in the footer. --}}
             @if ($vendor->logo_url)
                 <div class="vp-side-logo vp-side-logo-vendor"><img src="{{ $vendor->logo_url }}" alt="{{ $vendor->display_name }}"></div>
-            @else
-                <div class="vp-side-logo vp-side-logo-name" title="{{ $vendor->display_name }}">{{ $vendor->display_name }}</div>
             @endif
-            <div class="vp-side-tag">Vendor Panel</div>
-            <div class="vp-vendor-chip">
+            <div class="vp-vendor-chip {{ $vendor->logo_url ? 'has-logo' : '' }}">
                 <div class="vp-mono">
                     @if ($vendor->logo_url)
                         <img src="{{ $vendor->logo_url }}" alt="">
