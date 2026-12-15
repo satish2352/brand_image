@@ -378,7 +378,8 @@ class VendorOperationsService
      */
     public function pptSlides(MediaOperation $op): array
     {
-        $labels = ['installation' => 'Installation', 'monitoring' => 'Monitoring', 'end_date' => 'End Date'];
+        // Slide titles in the deck: End Date photos are the campaign's completion photos.
+        $labels = ['installation' => 'Installation Photos', 'monitoring' => 'Monitoring Photos', 'end_date' => 'Completion Photos'];
         $shots  = array_keys(MediaOperationPhoto::SHOTS);
         $sets   = $this->photosByStage($op);
         $out    = [];
