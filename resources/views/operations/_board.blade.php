@@ -1,13 +1,13 @@
 {{-- Operations board (PRD 2.8), shared by Super Admin and the vendor panel.
 
-     Super Admin runs the workflow ($canEdit = true: upload photos, share them with
-     the user, mark the media removed). The vendor panel shows the same board
-     read-only ($canEdit = false) so the vendor sees every photo Brand Adda added.
+     Super Admin and the vendor panel both run the workflow ($canEdit = true: upload
+     photos, share them with the user, mark the media removed); with $canEdit = false
+     the board is read-only. $routes['ppt'], when given, adds Export PPT.
 
      Layout: stage step bar → booking list | (summary · progress tracker ·
      "what's happening now" · photo tabs per stage · removal · history).
 
-     Params: $routes ['index', and when $canEdit: 'photo', 'share', 'complete'],
+     Params: $routes ['index', and when $canEdit: 'photo', 'share', 'complete'; optional 'ppt'],
              $baseQuery (extra query kept on every link, e.g. vendor_id),
              $canEdit, $showVendor, $mediaUrl (fn (int $mediaId) => url),
              plus the controller data: $stage, $stageLabels, $counts, $list,
@@ -308,6 +308,12 @@
                         </div>
                         <span class="ops-pill" style="background:{{ $pillColour[0] }};color:{{ $pillColour[1] }}"><i class="{{ $stageInfo[$current][0] }}" aria-hidden="true"></i>{{ $stageLabels[$current] }}</span>
                     </div>
+                    @if (!empty($routes['ppt']) && !empty($photos))
+                        {{-- Every photo set of this booking (Installation, each Monitoring date, End Date) as a PPT deck. --}}
+                        <a href="{{ route($routes['ppt'], $selected->id) }}" class="vp-btn ops-ppt-btn" style="margin:0 0 12px;background:#C2410C;color:#fff;border-color:#C2410C;width:100%;justify-content:center">
+                            <i class="fa-solid fa-file-powerpoint"></i>Export PPT
+                        </a>
+                    @endif
                     <div class="ops-facts">
                         <div class="ops-fact"><i class="fa-regular fa-user" aria-hidden="true"></i><div>
                             <span>Customer</span>

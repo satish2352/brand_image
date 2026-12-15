@@ -335,6 +335,31 @@ class CampaignController extends Controller
         );
     }
 
+    /**
+     * Operations deck for one booking: a slide per photo set (Installation,
+     * each Monitoring date, End Date), its three shots on the left and the
+     * site details on the right, the stage named in the slide's title.
+     *
+     * @param list<array{label:string, paths:list<string>}> $slides from VendorOperationsService::pptSlides()
+     */
+    public function generateOperationPptFile(int $mediaId, string $subtitle, array $slides): string
+    {
+        $base = $this->pptItemsQuery()
+            ->addSelect(DB::raw('NULL as from_date'), DB::raw('NULL as to_date'), 'm.id as media_id')
+            ->where('m.id', $mediaId)
+            ->first();
+
+        $items = collect($slides)->map(function ($s) use ($base) {
+            $item = clone $base;
+            $item->media_title = trim(($base->media_title ?: $base->hoarding_code) . ' – ' . $s['label']);
+            $item->ppt_paths   = $s['paths'];
+
+            return $item;
+        });
+
+        return $this->buildPpt(['Operation ', 'Photos'], $subtitle, $items);
+    }
+
     /** Everything a media slide shows, keyed off media_management as m. */
     private function pptItemsQuery(): \Illuminate\Database\Query\Builder
     {

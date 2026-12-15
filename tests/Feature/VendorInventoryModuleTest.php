@@ -403,12 +403,28 @@ class VendorInventoryModuleTest extends TestCase
         $this->asAdmin()->post(route('admin.vendor.operations.complete', $op->id), ['confirm' => 1])->assertSessionHasErrors('complete');
         $this->assertSame('monitoring', $op->fresh()->stage);
 
-        // The vendor is told and sees the admin's photos, read-only (no upload / share controls or routes).
+        // The vendor is told and works the same board: upload controls, Export PPT, no Mark as Completed during Monitoring.
         $this->assertTrue(PanelNotification::where('audience', 'vendor')->where('vendor_id', $this->vendor->id)->where('type', 'installation_photos')->exists());
         $this->asVendor()->get(route('vendor.operations', ['stage' => 'monitoring', 'op' => $op->id]))->assertOk()
-            ->assertSee('Ops User')->assertSee('Installation photos')->assertSee('uploads the installation')
-            ->assertDontSee('Upload Photo')->assertDontSee('Mark as Completed')->assertSee('Share Again');
-        $this->asVendor()->post('/vendor-panel/operations/' . $op->id . '/photo', [])->assertNotFound();
+            ->assertSee('Ops User')->assertSee('Installation photos')
+            ->assertSee('Upload Photo')->assertSee('Export PPT')->assertDontSee('Mark as Completed')->assertSee('Share Again');
+
+        // The vendor uploads an end-date photo; Brand Adda is notified; the vendor cannot complete during Monitoring.
+        $this->asVendor()->post(route('vendor.operations.photo', $op->id), [
+            'return_stage' => 'monitoring', 'stage' => 'end_date', 'shot_type' => 'long', 'photo' => UploadedFile::fake()->image('long.jpg', 800, 600),
+        ])->assertRedirect(route('vendor.operations', ['stage' => 'monitoring', 'op' => $op->id, 'tab' => 'end_date']) . '#ops-photos');
+        $this->assertSame($this->vendor->id, (int) \App\Models\MediaOperationPhoto::where('operation_id', $op->id)->where('stage', 'end_date')->where('shot_type', 'long')->value('uploaded_by_vendor_id'));
+        $this->assertTrue(PanelNotification::where('audience', 'admin')->where('vendor_id', $this->vendor->id)->where('type', 'end_date_photos')->exists());
+        $this->asVendor()->post(route('vendor.operations.complete', $op->id), ['confirm' => 1])->assertSessionHasErrors('complete');
+        // Another vendor's booking is out of reach.
+        $this->asVendor($this->otherVendor)->post(route('vendor.operations.photo', $op->id), [
+            'stage' => 'end_date', 'shot_type' => 'close', 'photo' => UploadedFile::fake()->image('x.jpg', 800, 600),
+        ])->assertNotFound();
+
+        // Export PPT: the vendor and Brand Adda download the booking's photos as a deck; another vendor cannot.
+        $this->asVendor()->get(route('vendor.operations.ppt', $op->id))->assertOk()->assertDownload();
+        $this->asVendor($this->otherVendor)->get(route('vendor.operations.ppt', $op->id))->assertNotFound();
+        $this->asAdmin()->get(route('admin.vendor.operations.ppt', $op->id))->assertOk()->assertDownload();
 
         // ...but the vendor can send the uploaded photos to the user again (any email / WhatsApp number);
         // re-sharing old installation photos never moves the booking back.

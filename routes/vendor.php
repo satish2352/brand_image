@@ -58,12 +58,15 @@ Route::prefix('vendor-panel')->name('vendor.')->group(function () {
         Route::post('media/{id}/availability', [Vendor\InventoryController::class, 'updateAvailability'])->whereNumber('id')->name('availability.update');
         Route::post('media/{id}/availability/{rangeId}/remove', [Vendor\InventoryController::class, 'removeRange'])->whereNumber(['id', 'rangeId'])->name('availability.range.remove');
 
-        // Bookings and Operations: both read-only. Brand Adda (Super Admin, admin.vendor.operations)
-        // uploads and shares the operation photos; the vendor sees them here.
+        // Bookings (read-only) and Operations. The vendor works Operations like Brand Adda does
+        // (admin.vendor.operations) for their own bookings: upload photos, share them with the
+        // user (WhatsApp / email), mark the media removed, export the photos as PPT.
         Route::get('bookings', [Vendor\InventoryController::class, 'bookings'])->name('bookings');
         Route::get('operations', [Vendor\OperationsController::class, 'index'])->name('operations');
-        // The vendor may also send the uploaded photos to the user (WhatsApp / email); uploading stays with Brand Adda.
+        Route::post('operations/{id}/photo', [Vendor\OperationsController::class, 'uploadPhoto'])->whereNumber('id')->name('operations.photo');
         Route::post('operations/{id}/share', [Vendor\OperationsController::class, 'share'])->whereNumber('id')->name('operations.share');
+        Route::post('operations/{id}/complete', [Vendor\OperationsController::class, 'complete'])->whereNumber('id')->name('operations.complete');
+        Route::get('operations/{id}/ppt', [Vendor\OperationsController::class, 'exportPpt'])->whereNumber('id')->middleware('throttle:10,1')->name('operations.ppt');
 
         // Share Data to User: the vendor's media with their installation photos, landmark
         // filter, and Share as Excel / PPT (filtered list or ticked media).
@@ -114,6 +117,7 @@ Route::middleware('SuperAdmin')->prefix('admin-vendor')->name('admin.vendor.')->
     Route::post('operations/{id}/photo', [\App\Http\Controllers\Superadm\OperationsController::class, 'uploadPhoto'])->whereNumber('id')->name('operations.photo');
     Route::post('operations/{id}/share', [\App\Http\Controllers\Superadm\OperationsController::class, 'share'])->whereNumber('id')->name('operations.share');
     Route::post('operations/{id}/complete', [\App\Http\Controllers\Superadm\OperationsController::class, 'complete'])->whereNumber('id')->name('operations.complete');
+    Route::get('operations/{id}/ppt', [\App\Http\Controllers\Superadm\OperationsController::class, 'exportPpt'])->whereNumber('id')->middleware('throttle:10,1')->name('operations.ppt');
 
     // Enquiries from every vendor's website Contact page (read-only here; the vendor works them).
     Route::get('enquiries', [VendorPortalController::class, 'enquiries'])->name('enquiries');

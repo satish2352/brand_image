@@ -6,15 +6,15 @@
 
 @section('content')
     <div class="vp-alert vp-alert-info" style="margin:0">
-        <i class="fa-solid fa-circle-info"></i> Brand Adda uploads the installation, monitoring and end-date photos and shares them with the user. You can see every photo here.
+        <i class="fa-solid fa-circle-info"></i> Upload the installation, monitoring and end-date photos, share them with the user, mark the media removed and export the photos as PPT. Brand Adda sees every photo and can help too.
     </div>
 
-    {{-- Read-only: the workflow itself runs in Super Admin (admin.vendor.operations). --}}
+    {{-- The same workflow as Super Admin (admin.vendor.operations), for this vendor's own bookings. --}}
     @include('operations._board', [
-        'routes'     => ['index' => 'vendor.operations', 'share' => 'vendor.operations.share'],
-        'canShare'   => true, // the vendor can send uploaded photos to the user
+        'routes'     => ['index' => 'vendor.operations', 'photo' => 'vendor.operations.photo', 'share' => 'vendor.operations.share', 'complete' => 'vendor.operations.complete', 'ppt' => 'vendor.operations.ppt'],
+        'canShare'   => true,
         'baseQuery'  => [],
-        'canEdit'    => false,
+        'canEdit'    => true,
         'showVendor' => false,
         'mediaUrl'   => fn ($id) => route('vendor.media.show', $id),
     ])

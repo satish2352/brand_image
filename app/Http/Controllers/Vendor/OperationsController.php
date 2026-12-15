@@ -3,20 +3,21 @@
 namespace App\Http\Controllers\Vendor;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Website\CampaignController;
 use App\Http\Services\Vendor\VendorOperationsService;
 use App\Models\MediaOperationPhoto;
 use App\Support\VendorAudit;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Operations Module (PRD 2.8) — vendor side: read-only, except that the vendor can
- * share the uploaded photos with the user (WhatsApp / email).
- *
- * Brand Adda (Super Admin, Superadm\OperationsController) uploads the
- * installation / monitoring / end-date photos, shares them with the user and
- * records the removal. The vendor sees the same board and every photo here.
+ * Operations Module (PRD 2.8) — vendor side. The vendor works the same board as
+ * Brand Adda (Super Admin, Superadm\OperationsController) for their own bookings:
+ * upload the installation / monitoring / end-date photos, share them with the
+ * user (WhatsApp / email), mark the media removed and export the photos as PPT.
+ * Brand Adda is notified of every upload and removal.
  */
 class OperationsController extends Controller
 {
@@ -79,6 +80,100 @@ class OperationsController extends Controller
             'shots'        => MediaOperationPhoto::SHOTS,
             'monitorDate'  => $request->date ?: now()->toDateString(),
         ]);
+    }
+
+    /** The vendor uploads an installation / monitoring / end-date photo for their own booking. */
+    public function uploadPhoto(Request $request, int $operationId)
+    {
+        $vendor = auth('vendor')->user();
+        $op     = $this->ops->findOwned($vendor->id, $operationId);
+
+        $data = $request->validate([
+            'stage'      => 'required|in:installation,monitoring,end_date',
+            'shot_type'  => 'required|in:' . implode(',', array_keys(MediaOperationPhoto::SHOTS)),
+            'photo_date' => 'required_if:stage,monitoring|nullable|date',
+            'photo'      => 'required|image|mimes:jpg,jpeg,png,webp|max:5120',
+        ], [
+            'photo.required'         => 'Choose a photo to upload.',
+            'photo.max'              => 'Each photo must be under 5 MB.',
+            'photo_date.required_if' => 'Pick the date the user requested monitoring photos for.',
+        ]);
+
+        if ($op->stage === 'completed') {
+            return back()->with('error', 'This booking is completed; photos can no longer be changed.');
+        }
+
+        $this->ops->uploadPhoto($vendor, $op, $data['stage'], $data['shot_type'], $data['photo_date'] ?? null, $request->file('photo'));
+
+        $media  = $op->media;
+        $detail = $this->ops->detail($vendor->id, $op->id);
+        $shot   = MediaOperationPhoto::SHOTS[$data['shot_type']];
+        $logDetails = ['Booking number' => $detail->order_no, 'Shot' => $shot];
+        if ($data['stage'] === 'monitoring') {
+            $logDetails['Requested date'] = Carbon::parse($data['photo_date'])->format('d M Y');
+        }
+
+        VendorAudit::vendorDid($vendor, VendorOperationsService::STAGE_LABELS[$data['stage']] . ' Photo Uploaded', $logDetails, $media, $op->order_id);
+        VendorAudit::notifyAdmin($data['stage'] . '_photos',
+            VendorOperationsService::STAGE_LABELS[$data['stage']] . ' photo uploaded by ' . $vendor->vendor_name,
+            $detail->order_no . ' · ' . $media->display_code . ' · ' . $shot,
+            route('admin.vendor.operations', ['vendor_id' => $vendor->id, 'stage' => $data['stage'], 'op' => $op->id]), $vendor->id, $media->id, $op->order_id);
+
+        return redirect()->route('vendor.operations', array_filter([
+            'stage' => $returnStage = $request->input('return_stage', $data['stage']),
+            'op'    => $op->id,
+            'date'  => $data['photo_date'] ?? null,
+            'tab'   => $data['stage'] !== $returnStage ? $data['stage'] : null,
+        ]))->withFragment('ops-photos')
+            ->with('ops_focus', true)
+            ->with('success', $shot . ' uploaded.');
+    }
+
+    /** The vendor records that the flex was removed (End Date Pics stage only, as in Super Admin). */
+    public function complete(Request $request, int $operationId)
+    {
+        $vendor = auth('vendor')->user();
+        $op     = $this->ops->findOwned($vendor->id, $operationId);
+
+        $data = $request->validate([
+            'confirm'      => 'accepted',
+            'removal_note' => 'nullable|string|max:500',
+        ], ['confirm.accepted' => 'Tick the box to confirm the flex / advertisement has been removed.']);
+
+        $stageBefore = $this->ops->detail($vendor->id, $op->id)?->effective_stage ?? $op->stage;
+        if ($stageBefore !== 'end_date') {
+            throw ValidationException::withMessages([
+                'complete' => $stageBefore === 'completed' ? 'This booking is already completed.' : 'A booking can be marked completed from the End Date Pics stage.',
+            ]);
+        }
+
+        $this->ops->complete($vendor, $op, $data['removal_note'] ?? null);
+
+        $detail = $this->ops->detail($vendor->id, $op->id);
+        $media  = $op->media;
+        VendorAudit::vendorDid($vendor, 'Media Removal Completed', [
+            'Booking number'  => $detail->order_no,
+            'Completion date' => now()->format('d M Y, h:i A'),
+        ] + (($data['removal_note'] ?? null) ? ['Note' => $data['removal_note']] : []), $media, $op->order_id);
+        VendorAudit::notifyAdmin('media_removed', 'Media removal completed by ' . $vendor->vendor_name . ' – ' . $media->display_code,
+            $detail->order_no, route('admin.vendor.operations', ['vendor_id' => $vendor->id, 'stage' => 'completed', 'op' => $op->id]),
+            $vendor->id, $media->id, $op->order_id);
+
+        return redirect()->route('vendor.operations', ['stage' => 'completed', 'op' => $op->id])
+            ->with('success', 'Marked as completed. The media is free again after its booking dates.');
+    }
+
+    /** Download this booking's operation photos as a PPT deck. */
+    public function exportPpt(int $operationId)
+    {
+        $vendor = auth('vendor')->user();
+        $deck   = $this->ops->buildPpt($this->ops->findOwned($vendor->id, $operationId));
+
+        if (!$deck) {
+            return back()->with('error', 'No photos have been uploaded for this booking yet.');
+        }
+
+        return CampaignController::pptDownload($deck[0], $deck[1]);
     }
 
     /** Share a complete set of 3 photos with the user (or anyone else), by WhatsApp or email. */

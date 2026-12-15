@@ -196,6 +196,18 @@ class OperationsController extends Controller
                 : 'Photos saved and the booking moved on (this booking has no user email, so nothing was emailed).'));
     }
 
+    /** Download one booking's operation photos as a PPT deck. */
+    public function exportPpt(int $operationId)
+    {
+        $deck = $this->ops->buildPpt(MediaOperation::findOrFail($operationId));
+
+        if (!$deck) {
+            return back()->with('error', 'No photos have been uploaded for this booking yet.');
+        }
+
+        return \App\Http\Controllers\Website\CampaignController::pptDownload($deck[0], $deck[1]);
+    }
+
     public function complete(Request $request, int $operationId)
     {
         $op     = MediaOperation::findOrFail($operationId);

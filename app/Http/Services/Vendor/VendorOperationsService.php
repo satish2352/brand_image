@@ -344,6 +344,65 @@ class VendorOperationsService
         ]);
     }
 
+    /**
+     * One PPT slide per photo set of this booking, in order: Installation, each
+     * Monitoring date, End Date. Each: ['label' => 'Monitoring · 14 Dec 2026',
+     * 'paths' => [absolute file, ...] in Newspaper, Long, Close order].
+     */
+    public function pptSlides(MediaOperation $op): array
+    {
+        $labels = ['installation' => 'Installation', 'monitoring' => 'Monitoring', 'end_date' => 'End Date'];
+        $shots  = array_keys(MediaOperationPhoto::SHOTS);
+        $sets   = $this->photosByStage($op);
+        $out    = [];
+
+        foreach ($labels as $stage => $label) {
+            $byDate = $sets[$stage] ?? [];
+            ksort($byDate);
+            foreach ($byDate as $dateKey => $set) {
+                $paths = [];
+                foreach ($shots as $shot) {
+                    if (isset($set[$shot]) && Storage::disk('public')->exists($set[$shot]->file)) {
+                        $paths[] = Storage::disk('public')->path($set[$shot]->file);
+                    }
+                }
+                if ($paths) {
+                    $out[] = [
+                        'label' => $label . ($dateKey !== '_' ? ' · ' . Carbon::parse($dateKey)->format('d M Y') : ''),
+                        'paths' => $paths,
+                    ];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Build the Operations PPT for one booking. Returns [file path, download
+     * name], or null when the booking has no photos yet.
+     */
+    public function buildPpt(MediaOperation $op): ?array
+    {
+        $slides = $this->pptSlides($op);
+        if (!$slides) {
+            return null;
+        }
+
+        $detail   = $this->detail($op->vendor_id, $op->id);
+        $code     = $op->media->display_code;
+        $subtitle = trim(($detail->order_no ?? '') . ' · ' . $code . ' · '
+            . Carbon::parse($detail->from_date)->format('d M Y') . ' to ' . Carbon::parse($detail->to_date)->format('d M Y'), ' ·');
+
+        \App\Http\Controllers\Website\CampaignController::allowLongPptExport();
+        $file = app(\App\Http\Controllers\Website\CampaignController::class)
+            ->generateOperationPptFile($op->media_id, $subtitle, $slides);
+
+        $name = 'Operation_Photos_' . preg_replace('/[^A-Za-z0-9_-]/', '_', $code . '_' . ($detail->order_no ?? $op->id)) . '.pptx';
+
+        return [$file, $name];
+    }
+
     /** Photos of one operation grouped as [stage][date-key][shot] => photo. */
     public function photosByStage(MediaOperation $op): array
     {
