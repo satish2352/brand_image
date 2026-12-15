@@ -382,7 +382,8 @@ class CampaignController extends Controller
 
             foreach ($entry['slides'] as $s) {
                 $item = clone $base;
-                $item->media_title = trim(($base->media_title ?: $base->hoarding_code) . ' – ' . $s['label']);
+                $item->media_title = trim(($base->media_title ?: $base->hoarding_code) . (!empty($s['booking']) ? ' – ' . $s['booking'] : ''));
+                $item->ppt_heading = $s['label']; // e.g. "Installation Photos · 28 Nov 2026", across the top of the slide
                 $item->ppt_paths   = $s['paths'];
                 $item->ppt_brand   = $entry['brand'] ?? null;
                 $items->push($item);
@@ -515,6 +516,23 @@ class CampaignController extends Controller
             $slide = $ppt->createSlide();
 
             $this->pptChrome($slide, $item->ppt_brand ?? null); // a vendor's slides carry that vendor's logo
+
+            // Operations deck: which photos these are, and their date, across the top right.
+            if (!empty($item->ppt_heading)) {
+                [$stageText, $dateText] = array_pad(explode(' · ', $item->ppt_heading, 2), 2, '');
+                $band = $slide->createRichTextShape()
+                    ->setOffsetX(280)
+                    ->setOffsetY(20)
+                    ->setWidth(self::PPT_W - self::PPT_MARGIN - 280)
+                    ->setHeight(44);
+                $band->getActiveParagraph()->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+                $band->createTextRun(mb_strtoupper($stageText))
+                    ->getFont()->setSize(18)->setBold(true)->setColor(new Color(self::PPT_ORANGE_HEX));
+                if ($dateText !== '') {
+                    $band->createTextRun('   ' . $dateText)
+                        ->getFont()->setSize(14)->setBold(true)->setColor(new Color(self::PPT_NAVY_HEX));
+                }
+            }
 
             /* ---------- PICTURES : LEFT ---------- */
             $images = [];

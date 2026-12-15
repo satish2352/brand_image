@@ -389,14 +389,19 @@ class VendorOperationsService
             ksort($byDate);
             foreach ($byDate as $dateKey => $set) {
                 $paths = [];
+                $taken = null; // Installation / Completion: the day the photos were uploaded
                 foreach ($shots as $shot) {
                     if (isset($set[$shot]) && Storage::disk('public')->exists($set[$shot]->file)) {
                         $paths[] = Storage::disk('public')->path($set[$shot]->file);
+                        $at = $set[$shot]->created_at; // upload day (not touched by sharing)
+                        $taken = $at && (!$taken || $at->gt($taken)) ? $at : $taken;
                     }
                 }
                 if ($paths) {
+                    // Monitoring: the date the photos are for. Others: their upload date.
+                    $day = $dateKey !== '_' ? Carbon::parse($dateKey) : $taken;
                     $out[] = [
-                        'label' => $label . ($dateKey !== '_' ? ' · ' . Carbon::parse($dateKey)->format('d M Y') : ''),
+                        'label' => $label . ($day ? ' · ' . $day->format('d M Y') : ''),
                         'paths' => $paths,
                     ];
                 }
@@ -482,7 +487,7 @@ class VendorOperationsService
                 continue;
             }
             foreach ($slides as &$s) {
-                $s['label'] = trim(($row->order_no ?? '') . ' · ' . $s['label'], ' ·');
+                $s['booking'] = $row->order_no ?? null; // shown with the media title
             }
             unset($s);
             $entries[] = ['media_id' => $op->media_id, 'slides' => $slides, 'brand' => $this->pptBrand($vendors[$op->vendor_id] ?? null), 'vendor_id' => $op->vendor_id];
