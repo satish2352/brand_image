@@ -55,16 +55,16 @@
             .vs-nav.is-open { display: flex; }
             .vs-nav a.vs-link { border-radius: 10px; }
             .vs-nav a.vs-cta { margin: 6px 0 0; justify-content: center; }
-            .vs-brand-sep, .vs-powered span { display: none; }
         }
         .vs-brandbar { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
         .vs-right { display: flex; align-items: center; gap: 18px; margin-left: auto; }
         @media (max-width: 900px) { .vs-right { gap: 12px; } }
-        .vs-brand-sep { width: 1px; height: 40px; background: #E5E7EB; }
-        .vs-powered { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-decoration: none; padding: 4px 0 4px 4px; }
-        .vs-powered span { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #64748B; line-height: 1; }
-        .vs-powered img { height: 34px; width: auto; display: block; }
-        @media (max-width: 640px) { .vs-powered img { height: 26px; } }
+        /* Footer: the vendor's name, and a small "Powered by Brand Adda". */
+        .vs-foot { background: #fff; border-top: 1px solid #E5E7EB; }
+        .vs-foot .vs-wrap { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding-top: 14px; padding-bottom: 14px; font-size: 12px; color: #64748B; }
+        .vs-powered { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+        .vs-powered span { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #64748B; line-height: 1; }
+        .vs-powered img { height: 20px; width: auto; display: block; }
         .vs-badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
         .vs-label { display: block; font-size: 12px; font-weight: 700; color: #334155; margin-bottom: 6px; }
         .vs-input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid #CBD5E1; border-radius: 10px; font: 500 14px 'Montserrat', sans-serif; color: #0F172A; background: #fff; }
@@ -85,7 +85,7 @@
 <body>
     <header class="vs-head">
         <div class="vs-wrap">
-            {{-- Left: the vendor. Right: page links, then "Powered by Brand Adda" at the far end. --}}
+            {{-- Left: the vendor. Right: page links. "Powered by Brand Adda" sits in the footer. --}}
             <div class="vs-brandbar">
             <a href="{{ route('vendor-site.show', $vendor->slug) }}" class="vs-brand">
                 <span class="vs-mono">
@@ -102,13 +102,6 @@
                     <nav class="vs-nav" id="vsNav" aria-label="Main menu">
                         @yield('nav')
                     </nav>
-                    <span class="vs-brand-sep" aria-hidden="true"></span>
-                @endif
-                <a href="{{ url('/') }}" class="vs-powered" target="_blank" rel="noopener" title="Brand Adda – Maharashtra’s Outdoor Media Platform">
-                    <span>Powered by</span>
-                    <img src="{{ asset('assets/img/logo/brand_adda_powered.png') }}" alt="Brand Adda – Maharashtra’s Outdoor Media Platform">
-                </a>
-                @hasSection('nav')
                     <button type="button" class="vs-menu-btn" aria-expanded="false" aria-controls="vsNav" aria-label="Open menu"><i class="fa-solid fa-bars"></i></button>
                 @endif
             </div>
@@ -116,6 +109,16 @@
     </header>
 
     @yield('content')
+
+    <footer class="vs-foot">
+        <div class="vs-wrap">
+            <span>© {{ now()->year }} {{ $vendor->display_name }}</span>
+            <a href="{{ url('/') }}" class="vs-powered" target="_blank" rel="noopener" title="Brand Adda – Maharashtra’s Outdoor Media Platform">
+                <span>Powered by</span>
+                <img src="{{ asset('assets/img/logo/brand_adda_powered.png') }}" alt="Brand Adda – Maharashtra’s Outdoor Media Platform">
+            </a>
+        </div>
+    </footer>
 
     <script>
         (function () {
