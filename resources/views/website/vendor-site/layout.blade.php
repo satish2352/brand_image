@@ -58,6 +58,8 @@
             .vs-brand-sep, .vs-powered span { display: none; }
         }
         .vs-brandbar { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+        .vs-right { display: flex; align-items: center; gap: 18px; margin-left: auto; }
+        @media (max-width: 900px) { .vs-right { gap: 12px; } }
         .vs-brand-sep { width: 1px; height: 40px; background: #E5E7EB; }
         .vs-powered { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-decoration: none; padding: 4px 0 4px 4px; }
         .vs-powered span { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #64748B; line-height: 1; }
@@ -83,7 +85,7 @@
 <body>
     <header class="vs-head">
         <div class="vs-wrap">
-            {{-- Left: the vendor, then "Powered by Brand Adda". Right: page links. --}}
+            {{-- Left: the vendor. Right: page links, then "Powered by Brand Adda" at the far end. --}}
             <div class="vs-brandbar">
             <a href="{{ route('vendor-site.show', $vendor->slug) }}" class="vs-brand">
                 <span class="vs-mono">
@@ -94,18 +96,22 @@
                     @hasSection('tagline')<span class="vs-sub">@yield('tagline')</span>@endif
                 </span>
             </a>
-            <span class="vs-brand-sep" aria-hidden="true"></span>
-            <a href="{{ url('/') }}" class="vs-powered" target="_blank" rel="noopener" title="Brand Adda – Maharashtra’s Outdoor Media Platform">
-                <span>Powered by</span>
-                <img src="{{ asset('assets/img/logo/brand_adda_powered.png') }}" alt="Brand Adda – Maharashtra’s Outdoor Media Platform">
-            </a>
             </div>
-            @hasSection('nav')
-                <button type="button" class="vs-menu-btn" aria-expanded="false" aria-controls="vsNav" aria-label="Open menu"><i class="fa-solid fa-bars"></i></button>
-                <nav class="vs-nav" id="vsNav" aria-label="Main menu">
-                    @yield('nav')
-                </nav>
-            @endif
+            <div class="vs-right">
+                @hasSection('nav')
+                    <nav class="vs-nav" id="vsNav" aria-label="Main menu">
+                        @yield('nav')
+                    </nav>
+                    <span class="vs-brand-sep" aria-hidden="true"></span>
+                @endif
+                <a href="{{ url('/') }}" class="vs-powered" target="_blank" rel="noopener" title="Brand Adda – Maharashtra’s Outdoor Media Platform">
+                    <span>Powered by</span>
+                    <img src="{{ asset('assets/img/logo/brand_adda_powered.png') }}" alt="Brand Adda – Maharashtra’s Outdoor Media Platform">
+                </a>
+                @hasSection('nav')
+                    <button type="button" class="vs-menu-btn" aria-expanded="false" aria-controls="vsNav" aria-label="Open menu"><i class="fa-solid fa-bars"></i></button>
+                @endif
+            </div>
         </div>
     </header>
 
