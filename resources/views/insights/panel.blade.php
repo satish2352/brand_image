@@ -72,9 +72,10 @@
 <div class="ins-grid">
     {{-- The points shown, in order; Nearby Landmarks is a full-width table.
          Traffic is TomTom Traffic Flow from the database (a level, not a vehicle
-         count); footfall has no verified source and always reads "Not Available".
+         count). Footfall is not shown: no verified pedestrian-count source exists.
          (Impressions and ROI / Value are still calculated but not shown.) --}}
-    @foreach (['traffic', 'visibility', 'premium', 'audience', 'landmarks', 'recommendation', 'footfall'] as $k)
+    {{-- AI-Based Recommendations sits on the first row, right of Audience Type; Nearby Landmarks follows full width. --}}
+    @foreach (['traffic', 'visibility', 'premium', 'audience', 'recommendation', 'landmarks'] as $k)
         @if ($k === 'traffic')
             <div class="ins-tile">
                 <div class="ins-label">{{ $p['traffic']['label'] }}
@@ -89,14 +90,6 @@
                     <div class="ins-value ins-value--na">Not Available</div>
                 @endif
                 <div class="ins-note">{{ $p['traffic']['note'] }}</div>
-            </div>
-        @elseif ($k === 'footfall')
-            <div class="ins-tile">
-                <div class="ins-label">{{ $p[$k]['label'] }}
-                    <span class="ins-badge {{ $b($p[$k]['status'])[1] }}">{{ $b($p[$k]['status'])[0] }}</span>
-                </div>
-                <div class="ins-value ins-value--na">Not Available</div>
-                <div class="ins-note">{{ $p[$k]['note'] }}</div>
             </div>
         @elseif (in_array($k, ['visibility', 'premium'], true))
             <div class="ins-tile">

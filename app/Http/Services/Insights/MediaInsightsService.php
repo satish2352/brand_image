@@ -512,8 +512,6 @@ class MediaInsightsService
 
         $points = [
             'traffic' => $this->trafficPoint((int) $media['id']),
-            'footfall' => ['label' => 'Estimated Daily Footfall'] + $notAvailable(
-                'No verified pedestrian-count source is connected.'),
             'visibility' => [
                 'label'  => 'Visibility Score',
                 'value'  => $insight->visibility_score !== null ? (float) $insight->visibility_score : null,
