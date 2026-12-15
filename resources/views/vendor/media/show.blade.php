@@ -161,7 +161,7 @@
                         @endforeach
                     </div>
                 @endif
-                @php $noDelete = \App\Support\MediaAvailability::deleteBlockers([$media->id])[$media->id] ?? null; @endphp
+                @php $noDelete = $media->approval_status === 'approved' ? 'already approved by Brand Adda' : (\App\Support\MediaAvailability::deleteBlockers([$media->id])[$media->id] ?? null); @endphp
                 @if ($noDelete)
                     <button type="button" class="vp-btn vp-btn-r" style="width:100%;opacity:.55;cursor:not-allowed" disabled><i class="fa-regular fa-trash-can"></i>Delete Media</button>
                     <p class="vp-muted" style="font-size:12px;margin:6px 0 0">Cannot delete: this media is {{ $noDelete }}.</p>

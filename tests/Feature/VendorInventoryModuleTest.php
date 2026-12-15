@@ -477,9 +477,11 @@ class VendorInventoryModuleTest extends TestCase
             'status_type' => $type, 'source' => 'vendor', 'vendor_id' => $this->vendor->id, 'is_active' => 1, 'is_deleted' => 0,
             'created_at' => now(), 'updated_at' => now(),
         ]);
-        $booked  = $this->makeMedia($this->vendor);  $range($booked, 'booked', 0, 10);    // booked now
-        $blocked = $this->makeMedia($this->vendor);  $range($blocked, 'blocked', 5, 9);   // blocked later on
-        $past    = $this->makeMedia($this->vendor);  $range($past, 'booked', -20, -2);    // booking already over
+        // Not yet approved, so only the booking / block stops the delete.
+        $pending = ['approval_status' => 'pending'];
+        $booked  = $this->makeMedia($this->vendor, $pending);  $range($booked, 'booked', 0, 10);    // booked now
+        $blocked = $this->makeMedia($this->vendor, $pending);  $range($blocked, 'blocked', 5, 9);   // blocked later on
+        $past    = $this->makeMedia($this->vendor, $pending);  $range($past, 'booked', -20, -2);    // booking already over
 
         // Vendor panel: refused with the reason, the delete button is disabled.
         $this->asVendor()->post(route('vendor.media.destroy', $booked->id))->assertSessionHas('error', fn ($m) => str_contains($m, 'booked till'));
@@ -497,6 +499,24 @@ class VendorInventoryModuleTest extends TestCase
         $this->flushSession();
         $this->asVendor()->post(route('vendor.media.destroy', $past->id))->assertRedirect(route('vendor.inventory'));
         $this->assertSame(1, (int) $past->fresh()->is_deleted);
+    }
+
+    public function test_vendor_cannot_delete_approved_media(): void
+    {
+        $approved = $this->makeMedia($this->vendor); // approved by Brand Adda
+
+        $this->asVendor()->post(route('vendor.media.destroy', $approved->id))
+            ->assertSessionHas('error', fn ($m) => str_contains($m, 'already approved by Brand Adda'));
+        $this->assertSame(0, (int) $approved->fresh()->is_deleted);
+
+        // Both the list and the details page show the delete button disabled, with the reason.
+        $this->asVendor()->get(route('vendor.inventory'))->assertOk()->assertSee('Cannot delete: already approved by Brand Adda');
+        $this->asVendor()->get(route('vendor.media.show', $approved->id))->assertOk()->assertSee('Cannot delete: this media is already approved by Brand Adda');
+
+        // Pending and rejected media can still be deleted.
+        $rejected = $this->makeMedia($this->vendor, ['approval_status' => 'rejected']);
+        $this->asVendor()->post(route('vendor.media.destroy', $rejected->id))->assertRedirect(route('vendor.inventory'));
+        $this->assertSame(1, (int) $rejected->fresh()->is_deleted);
     }
 
     public function test_pending_media_list_is_paginated_on_the_server(): void

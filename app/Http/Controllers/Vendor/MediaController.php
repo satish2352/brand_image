@@ -247,6 +247,11 @@ class MediaController extends Controller
         $vendor = $this->vendor();
         $media  = $this->inventory->findOwned($vendor->id, $id);
 
+        // Approved media is live on Brand Adda: the vendor can deactivate it, not delete it.
+        if ($media->approval_status === 'approved') {
+            return back()->with('error', $media->display_code . ' is already approved by Brand Adda, so it cannot be deleted. You can deactivate it instead.');
+        }
+
         // Booked or blocked media (today or later) cannot be deleted.
         if ($why = \App\Support\MediaAvailability::deleteBlockers([$id])[$id] ?? null) {
             return back()->with('error', $media->display_code . ' is ' . $why . ', so it cannot be deleted. Remove the booking / block first, or delete it after that date.');
