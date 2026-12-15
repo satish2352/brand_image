@@ -11,7 +11,7 @@
 
     {{-- The same workflow as Super Admin (admin.vendor.operations), for this vendor's own bookings. --}}
     @include('operations._board', [
-        'routes'     => ['index' => 'vendor.operations', 'photo' => 'vendor.operations.photo', 'share' => 'vendor.operations.share', 'complete' => 'vendor.operations.complete', 'ppt' => 'vendor.operations.ppt'],
+        'routes'     => ['index' => 'vendor.operations', 'photo' => 'vendor.operations.photo', 'share' => 'vendor.operations.share', 'complete' => 'vendor.operations.complete', 'ppt' => 'vendor.operations.ppt', 'pptList' => 'vendor.operations.ppt-list'],
         'canShare'   => true,
         'baseQuery'  => [],
         'canEdit'    => true,

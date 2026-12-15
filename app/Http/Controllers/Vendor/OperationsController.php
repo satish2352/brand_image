@@ -176,6 +176,26 @@ class OperationsController extends Controller
         return CampaignController::pptDownload($deck[0], $deck[1]);
     }
 
+    /** Export PPT for this vendor's stage list (as searched), or only the ticked bookings, with the vendor's logo. */
+    public function exportListPpt(Request $request)
+    {
+        $vendor = auth('vendor')->user();
+        $stage  = in_array($request->stage, ['installation', 'monitoring', 'end_date', 'completed'], true) ? $request->stage : 'completed';
+        $ids    = array_filter(array_map('intval', (array) $request->input('ids', [])));
+
+        $rows = $this->ops->search($this->ops->operations($vendor->id), $request->q) // only this vendor's bookings
+            ->where('effective_stage', $stage)
+            ->when($ids, fn ($c) => $c->whereIn('id', $ids));
+
+        $deck = $this->ops->buildListPpt($rows, VendorOperationsService::STAGE_LABELS[$stage]);
+
+        if (!$deck) {
+            return back()->with('error', 'None of these bookings has photos to export yet.');
+        }
+
+        return CampaignController::pptDownload($deck[0], $deck[1]);
+    }
+
     /** Share a complete set of 3 photos with the user (or anyone else), by WhatsApp or email. */
     public function share(Request $request, int $operationId)
     {

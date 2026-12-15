@@ -199,10 +199,33 @@ class OperationsController extends Controller
     /** Download one booking's operation photos as a PPT deck. */
     public function exportPpt(int $operationId)
     {
-        $deck = $this->ops->buildPpt(MediaOperation::findOrFail($operationId));
+        $op   = MediaOperation::findOrFail($operationId);
+        $deck = $this->ops->buildPpt($op, Vendor::find($op->vendor_id)); // the vendor's logo, not Brand Adda's
 
         if (!$deck) {
             return back()->with('error', 'No photos have been uploaded for this booking yet.');
+        }
+
+        return \App\Http\Controllers\Website\CampaignController::pptDownload($deck[0], $deck[1]);
+    }
+
+    /**
+     * Export PPT for a whole stage list (as filtered by vendor and search), or only the
+     * ticked bookings: their operation photos media by media, each with its vendor's logo.
+     */
+    public function exportListPpt(Request $request)
+    {
+        $stage = in_array($request->stage, ['installation', 'monitoring', 'end_date', 'completed'], true) ? $request->stage : 'completed';
+        $ids   = array_filter(array_map('intval', (array) $request->input('ids', [])));
+
+        $rows = $this->ops->search($this->ops->operations((int) $request->vendor_id ?: null), $request->q)
+            ->where('effective_stage', $stage)
+            ->when($ids, fn ($c) => $c->whereIn('id', $ids));
+
+        $deck = $this->ops->buildListPpt($rows, VendorOperationsService::STAGE_LABELS[$stage]);
+
+        if (!$deck) {
+            return back()->with('error', 'None of these bookings has photos to export yet.');
         }
 
         return \App\Http\Controllers\Website\CampaignController::pptDownload($deck[0], $deck[1]);

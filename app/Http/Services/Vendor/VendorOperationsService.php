@@ -424,13 +424,82 @@ class VendorOperationsService
 
         \App\Http\Controllers\Website\CampaignController::allowLongPptExport();
         $file = app(\App\Http\Controllers\Website\CampaignController::class)
-            ->generateOperationPptFile($op->media_id, $subtitle, $slides, $brandAs ? [
-                'logo'    => $brandAs->logo && Storage::disk('public')->exists($brandAs->logo) ? Storage::disk('public')->path($brandAs->logo) : null,
-                'name'    => $brandAs->display_name,
-                'contact' => implode(' · ', array_filter([$brandAs->mobile, $brandAs->email])),
-            ] : null);
+            ->generateOperationPptFile($op->media_id, $subtitle, $slides, $this->pptBrand($brandAs));
 
         $name = 'Operation_Photos_' . preg_replace('/[^A-Za-z0-9_-]/', '_', $code . '_' . ($detail->order_no ?? $op->id)) . '.pptx';
+
+        return [$file, $name];
+    }
+
+    /** A vendor's logo, name and contact for the PPT slides (null = Brand Adda's). */
+    public function pptBrand(?Vendor $vendor): ?array
+    {
+        if (!$vendor) {
+            return null;
+        }
+
+        return [
+            'logo'    => $vendor->logo && Storage::disk('public')->exists($vendor->logo) ? Storage::disk('public')->path($vendor->logo) : null,
+            'name'    => $vendor->display_name,
+            'contact' => implode(' · ', array_filter([$vendor->mobile, $vendor->email])),
+        ];
+    }
+
+    /** Most bookings one list export takes, so a deck stays a sensible size. */
+    public const PPT_LIST_LIMIT = 50;
+
+    /** Bookings whose booking no., hoarding, customer or vendor matches $term. */
+    public function search($operations, ?string $term)
+    {
+        $term = trim((string) $term);
+        if ($term === '') {
+            return $operations;
+        }
+
+        return $operations->filter(fn ($op) => stripos(implode(' ', [
+            $op->order_no, $op->hoarding_code, $op->media_code, $op->media_title, $op->area_name,
+            $op->user_name, $op->user_mobile, $op->user_email, $op->vendor_name ?? '',
+        ]), $term) !== false);
+    }
+
+    /**
+     * One deck for several bookings (a list export), media by media: every
+     * booking's photo sets in turn, each slide with its own vendor's logo.
+     * $operations are rows from operations(). Returns [file path, download name]
+     * or null when none of them has photos.
+     */
+    public function buildListPpt($operations, string $stageLabel): ?array
+    {
+        $entries = [];
+        $vendors = Vendor::whereIn('id', collect($operations)->pluck('vendor_id')->filter()->unique())->get()->keyBy('id');
+
+        // Media by media: a hoarding's bookings stay together, oldest campaign first.
+        foreach (collect($operations)->sortBy([['hoarding_code', 'asc'], ['from_date', 'asc']])->take(self::PPT_LIST_LIMIT) as $row) {
+            $op = MediaOperation::with('media')->find($row->id);
+            $slides = $op ? $this->pptSlides($op) : [];
+            if (!$slides) {
+                continue;
+            }
+            foreach ($slides as &$s) {
+                $s['label'] = trim(($row->order_no ?? '') . ' · ' . $s['label'], ' ·');
+            }
+            unset($s);
+            $entries[] = ['media_id' => $op->media_id, 'slides' => $slides, 'brand' => $this->pptBrand($vendors[$op->vendor_id] ?? null), 'vendor_id' => $op->vendor_id];
+        }
+
+        if (!$entries) {
+            return null;
+        }
+
+        // One vendor: their brand on the title slide too. Several: a title slide without a logo.
+        $vendorIds = array_unique(array_column($entries, 'vendor_id'));
+        $cover = count($vendorIds) === 1 ? $entries[0]['brand'] : null;
+        $subtitle = $stageLabel . ' · ' . count($entries) . ' ' . \Illuminate\Support\Str::plural('booking', count($entries)) . ' · ' . now()->format('d M Y');
+
+        \App\Http\Controllers\Website\CampaignController::allowLongPptExport();
+        $file = app(\App\Http\Controllers\Website\CampaignController::class)->generateOperationsPptFile($entries, $subtitle, $cover);
+
+        $name = 'Operation_Photos_' . preg_replace('/[^A-Za-z0-9_-]/', '_', $stageLabel) . '_' . count($entries) . '_bookings_' . now()->format('Y-m-d') . '.pptx';
 
         return [$file, $name];
     }

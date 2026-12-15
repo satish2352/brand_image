@@ -43,7 +43,7 @@
 
         <div class="ops-board">
             @include('operations._board', [
-                'routes'     => ['index' => 'admin.vendor.operations', 'photo' => 'admin.vendor.operations.photo', 'share' => 'admin.vendor.operations.share', 'complete' => 'admin.vendor.operations.complete', 'ppt' => 'admin.vendor.operations.ppt'],
+                'routes'     => ['index' => 'admin.vendor.operations', 'photo' => 'admin.vendor.operations.photo', 'share' => 'admin.vendor.operations.share', 'complete' => 'admin.vendor.operations.complete', 'ppt' => 'admin.vendor.operations.ppt', 'pptList' => 'admin.vendor.operations.ppt-list'],
                 'baseQuery'  => array_filter(['vendor_id' => $vendorId]),
                 'canEdit'    => true,
                 'showVendor' => true,

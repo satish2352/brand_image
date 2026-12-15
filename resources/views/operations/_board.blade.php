@@ -689,6 +689,11 @@
                 </section>
             @else
                 {{-- ================= BOOKINGS TABLE (stage page, nothing opened yet) ================= --}}
+                @php
+                    // Completed list: Export PPT of the operation photos, media by media, with each vendor's logo.
+                    $listPpt = !empty($routes['pptList']) && $stage === 'completed' && $list->total() > 0;
+                    $cols = ($showVendor ? 7 : 6) + ($listPpt ? 1 : 0);
+                @endphp
                 <section class="vp-card ops-full" style="overflow:hidden;flex:1 1 100%">
                     <div class="ops-thead">
                         <div>
@@ -702,21 +707,30 @@
                             <button type="submit" class="vp-btn ops-share-btn" style="min-height:38px;padding:0 14px"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>Search</button>
                             @if (request('q'))<a href="{{ $link(['stage' => $stage]) }}" class="ops-back" style="font-size:13px">Clear</a>@endif
                         </form>
+                        @if ($listPpt)
+                            <a href="{{ route($routes['pptList'], array_filter(array_merge($baseQuery, ['stage' => $stage, 'q' => request('q')]))) }}"
+                                id="opsListPpt" class="vp-btn" style="min-height:38px;padding:0 14px;background:#C2410C;color:#fff;border-color:#C2410C"
+                                title="Download the operation photos of every booking in this list (or only the ticked ones) as PPT">
+                                <i class="fa-solid fa-file-powerpoint" aria-hidden="true"></i><span id="opsListPptText">Export PPT · all {{ min($list->total(), \App\Http\Services\Vendor\VendorOperationsService::PPT_LIST_LIMIT) }}</span>
+                            </a>
+                        @endif
                     </div>
                     <div class="vp-table-wrap">
                         <table class="vp-table ops-table">
                             <thead><tr>
+                                @if ($listPpt)<th style="width:40px"><input type="checkbox" id="opsTickAll" aria-label="Tick every booking on this page"></th>@endif
                                 <th style="width:70px">Sr. No.</th><th>Hoarding</th><th>Booking No.</th><th>Campaign</th><th>Customer</th>
                                 @if ($showVendor)<th>Vendor</th>@endif
                                 <th>Action</th>
                             </tr></thead>
                             <tbody>
                                 @if (!$list->total())
-                                    <tr><td colspan="{{ $showVendor ? 7 : 6 }}" style="text-align:center;padding:40px;color:#475569">No bookings match “{{ request('q') }}”.</td></tr>
+                                    <tr><td colspan="{{ $cols }}" style="text-align:center;padding:40px;color:#475569">No bookings match “{{ request('q') }}”.</td></tr>
                                 @endif
                                 @foreach ($list as $op)
                                     @php $open = $link(['stage' => $stage, 'op' => $op->id, 'q' => request('q'), 'page' => $list->currentPage() > 1 ? $list->currentPage() : null]); @endphp
                                     <tr class="ops-row" data-href="{{ $open }}">
+                                        @if ($listPpt)<td><input type="checkbox" class="ops-tick" value="{{ $op->id }}" aria-label="Tick {{ $op->order_no }} for Export PPT"></td>@endif
                                         <td class="nowrap vp-muted">{{ $list->firstItem() + $loop->index }}</td>
                                         <td><a href="{{ $open }}" style="font-weight:700;color:#0F172A">{{ $op->media_title ?: ($op->hoarding_code ?: $op->media_code) }}</a>
                                             <div class="vp-muted" style="font-size:12px">{{ $op->hoarding_code ?: $op->media_code }}{{ $op->area_name ? ' · ' . $op->area_name : '' }}</div></td>
@@ -725,7 +739,13 @@
                                         <td>{{ $op->user_name ?: ($op->booked_by === 'admin' ? 'Booked by Brand Adda' : ($op->booked_by ? 'Booked by vendor' : '—')) }}
                                             @if ($op->user_mobile)<div class="vp-muted" style="font-size:12px">{{ $op->user_mobile }}</div>@endif</td>
                                         @if ($showVendor)<td>{{ $op->vendor_name ?: '—' }}</td>@endif
-                                        <td class="nowrap"><a href="{{ $open }}" class="vp-btn ops-share-btn" style="min-height:34px;padding:0 14px;font-size:13px">Open <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></td>
+                                        <td class="nowrap"><div style="display:flex;gap:6px;align-items:center">
+                                            <a href="{{ $open }}" class="vp-btn ops-share-btn" style="min-height:34px;padding:0 14px;font-size:13px">Open <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+                                            @if ($listPpt)
+                                                <a href="{{ route($routes['ppt'], $op->id) }}" class="vp-btn" style="min-height:34px;padding:0 12px;font-size:13px;color:#C2410C;border-color:#FDBA74" title="Export this booking's photos as PPT">
+                                                    <i class="fa-solid fa-file-powerpoint" aria-hidden="true"></i>PPT</a>
+                                            @endif
+                                        </div></td>
                                     </tr>
                                 @endforeach
                             </tbody>
@@ -827,8 +847,30 @@
     // Bookings table: a click anywhere on a row opens that booking.
     document.addEventListener('click', function (e) {
         const row = e.target.closest('.ops-row');
-        if (row && !e.target.closest('a, button')) window.location = row.dataset.href;
+        if (row && !e.target.closest('a, button, input, label')) window.location = row.dataset.href;
     });
+
+    // Completed list: Export PPT takes the ticked bookings, or the whole list when none is ticked.
+    (function () {
+        const btn = document.getElementById('opsListPpt');
+        if (!btn) return;
+        const base = btn.getAttribute('href');
+        const all = document.getElementById('opsTickAll');
+        const text = document.getElementById('opsListPptText');
+        const allText = text.textContent;
+        const sync = function () {
+            const ticked = Array.from(document.querySelectorAll('.ops-tick:checked')).map(function (c) { return c.value; });
+            const url = new URL(base, window.location.href);
+            ticked.forEach(function (id) { url.searchParams.append('ids[]', id); });
+            btn.setAttribute('href', url.toString());
+            text.textContent = ticked.length ? 'Export PPT · ' + ticked.length + ' ticked' : allText;
+            if (all) all.checked = ticked.length > 0 && ticked.length === document.querySelectorAll('.ops-tick').length;
+        };
+        document.addEventListener('change', function (e) {
+            if (e.target === all) document.querySelectorAll('.ops-tick').forEach(function (c) { c.checked = all.checked; });
+            if (e.target === all || e.target.classList.contains('ops-tick')) sync();
+        });
+    })();
 
     // Photo tabs (Installation / Monitoring / End Date).
     document.addEventListener('click', function (e) {

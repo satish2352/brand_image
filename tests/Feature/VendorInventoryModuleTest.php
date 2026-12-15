@@ -481,6 +481,19 @@ class VendorInventoryModuleTest extends TestCase
         $this->asAdmin()->get(route('admin.vendor.operations', ['vendor_id' => $this->vendor->id, 'stage' => 'completed', 'op' => $op->id]))->assertOk()
             ->assertSee('Completed · media removed')->assertDontSee('Mark as Completed')->assertDontSee('Upload Photo');
         $this->asAdmin()->post(route('admin.vendor.operations.complete', $op->id), ['confirm' => 1])->assertSessionHasErrors('complete');
+
+        // Completed list: Export PPT for the list (or ticked bookings) and per row, in both panels.
+        $this->asAdmin()->get(route('admin.vendor.operations', ['vendor_id' => $this->vendor->id, 'stage' => 'completed']))->assertOk()
+            ->assertSee('id="opsListPpt"', false)->assertSee('class="ops-tick"', false)->assertSee(route('admin.vendor.operations.ppt', $op->id), false);
+        $this->asAdmin()->get(route('admin.vendor.operations.ppt-list', ['vendor_id' => $this->vendor->id, 'stage' => 'completed']))->assertOk()->assertDownload();
+        $this->asAdmin()->get(route('admin.vendor.operations.ppt-list', ['stage' => 'completed', 'ids' => [$op->id]]))->assertOk()->assertDownload();
+        $this->flushSession();
+        $this->asVendor()->get(route('vendor.operations', ['stage' => 'completed']))->assertOk()->assertSee('id="opsListPpt"', false);
+        $this->asVendor()->get(route('vendor.operations.ppt-list', ['stage' => 'completed']))->assertOk()->assertDownload();
+        // Another vendor's list export never includes this booking: nothing of theirs has photos.
+        $this->flushSession();
+        $this->asVendor($this->otherVendor)->get(route('vendor.operations.ppt-list', ['stage' => 'completed', 'ids' => [$op->id]]))
+            ->assertRedirect()->assertSessionHas('error');
     }
 
     public function test_booked_or_blocked_media_cannot_be_deleted(): void

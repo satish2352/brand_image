@@ -351,31 +351,52 @@ class CampaignController extends Controller
      */
     public function generateOperationPptFile(int $mediaId, string $subtitle, array $slides, ?array $brand = null): string
     {
-        $this->pptBrand = $brand;
+        return $this->generateOperationsPptFile([['media_id' => $mediaId, 'slides' => $slides, 'brand' => $brand]], $subtitle, $brand);
+    }
+
+    /**
+     * Operations deck for several bookings, media by media: each entry's photo
+     * sets follow one another. An entry's 'brand' (the vendor's logo, name and
+     * contact) goes on its own slides; $coverBrand on the title slide. Any brand
+     * given leaves out the Brand Adda welcome / thank-you artwork.
+     *
+     * @param list<array{media_id:int, slides:list<array{label:string, paths:list<string>}>, brand:?array}> $entries
+     */
+    public function generateOperationsPptFile(array $entries, string $subtitle, ?array $coverBrand = null): string
+    {
+        $bases = [];
+        $items = collect();
+        $anyBrand = false;
+
+        foreach ($entries as $entry) {
+            $mediaId = (int) $entry['media_id'];
+            $bases[$mediaId] ??= $this->pptItemsQuery()
+                ->addSelect(DB::raw('NULL as from_date'), DB::raw('NULL as to_date'), 'm.id as media_id')
+                ->where('m.id', $mediaId)
+                ->first();
+            $base = $bases[$mediaId];
+            if (!$base) {
+                continue;
+            }
+            $anyBrand = $anyBrand || !empty($entry['brand']);
+
+            foreach ($entry['slides'] as $s) {
+                $item = clone $base;
+                $item->media_title = trim(($base->media_title ?: $base->hoarding_code) . ' – ' . $s['label']);
+                $item->ppt_paths   = $s['paths'];
+                $item->ppt_brand   = $entry['brand'] ?? null;
+                $items->push($item);
+            }
+        }
+
+        // Vendor-branded: a cover without a logo when the bookings belong to several vendors.
+        $this->pptBrand = $coverBrand ?? ($anyBrand ? ['logo' => null, 'name' => '', 'contact' => ''] : null);
 
         try {
-            return $this->operationPpt($mediaId, $subtitle, $slides);
+            return $this->buildPpt(['Operation ', 'Photos'], $subtitle, $items);
         } finally {
             $this->pptBrand = null;
         }
-    }
-
-    private function operationPpt(int $mediaId, string $subtitle, array $slides): string
-    {
-        $base = $this->pptItemsQuery()
-            ->addSelect(DB::raw('NULL as from_date'), DB::raw('NULL as to_date'), 'm.id as media_id')
-            ->where('m.id', $mediaId)
-            ->first();
-
-        $items = collect($slides)->map(function ($s) use ($base) {
-            $item = clone $base;
-            $item->media_title = trim(($base->media_title ?: $base->hoarding_code) . ' – ' . $s['label']);
-            $item->ppt_paths   = $s['paths'];
-
-            return $item;
-        });
-
-        return $this->buildPpt(['Operation ', 'Photos'], $subtitle, $items);
     }
 
     /** Everything a media slide shows, keyed off media_management as m. */
@@ -493,7 +514,7 @@ class CampaignController extends Controller
 
             $slide = $ppt->createSlide();
 
-            $this->pptChrome($slide);
+            $this->pptChrome($slide, $item->ppt_brand ?? null); // a vendor's slides carry that vendor's logo
 
             /* ---------- PICTURES : LEFT ---------- */
             $images = [];
@@ -768,9 +789,9 @@ class CampaignController extends Controller
      * drawing rather than five shapes it keeps the file small, and the footer
      * cannot drift out of line from slide to slide.
      */
-    private function pptChrome(\PhpOffice\PhpPresentation\Slide $slide): void
+    private function pptChrome(\PhpOffice\PhpPresentation\Slide $slide, ?array $brand = null): void
     {
-        $file = $this->pptChromeFile();
+        $file = $this->pptChromeFile($brand ?? $this->pptBrand);
 
         if ($file === null) {
             return;
@@ -786,11 +807,10 @@ class CampaignController extends Controller
     }
 
     /** Build (or reuse) the white slide furniture. */
-    private function pptChromeFile(): ?string
+    private function pptChromeFile(?array $brand = null): ?string
     {
         // The .png rather than the .webp twin: PowerPoint before 365 cannot
         // draw WebP, and a logo that fails to render is worse than no logo.
-        $brand = $this->pptBrand;
         $logo  = $brand ? (string) ($brand['logo'] ?? '') : public_path('assets/img/logo/brand_adda.png');
         $footLeft  = $brand ? (string) ($brand['name'] ?? '') : 'brand-adda.co.in';
         $footRight = $brand ? (string) ($brand['contact'] ?? '') : "Maharashtra's Outdoor Media Platform";

@@ -67,6 +67,7 @@ Route::prefix('vendor-panel')->name('vendor.')->group(function () {
         Route::post('operations/{id}/share', [Vendor\OperationsController::class, 'share'])->whereNumber('id')->name('operations.share');
         Route::post('operations/{id}/complete', [Vendor\OperationsController::class, 'complete'])->whereNumber('id')->name('operations.complete');
         Route::get('operations/{id}/ppt', [Vendor\OperationsController::class, 'exportPpt'])->whereNumber('id')->middleware('throttle:10,1')->name('operations.ppt');
+        Route::get('operations/ppt', [Vendor\OperationsController::class, 'exportListPpt'])->middleware('throttle:10,1')->name('operations.ppt-list');
 
         // Share Data to User: the vendor's media with their installation photos, landmark
         // filter, and Share as Excel / PPT (filtered list or ticked media).
@@ -118,6 +119,7 @@ Route::middleware('SuperAdmin')->prefix('admin-vendor')->name('admin.vendor.')->
     Route::post('operations/{id}/share', [\App\Http\Controllers\Superadm\OperationsController::class, 'share'])->whereNumber('id')->name('operations.share');
     Route::post('operations/{id}/complete', [\App\Http\Controllers\Superadm\OperationsController::class, 'complete'])->whereNumber('id')->name('operations.complete');
     Route::get('operations/{id}/ppt', [\App\Http\Controllers\Superadm\OperationsController::class, 'exportPpt'])->whereNumber('id')->middleware('throttle:10,1')->name('operations.ppt');
+    Route::get('operations/ppt', [\App\Http\Controllers\Superadm\OperationsController::class, 'exportListPpt'])->middleware('throttle:10,1')->name('operations.ppt-list');
 
     // Enquiries from every vendor's website Contact page (read-only here; the vendor works them).
     Route::get('enquiries', [VendorPortalController::class, 'enquiries'])->name('enquiries');
