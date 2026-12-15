@@ -53,7 +53,7 @@
             {{-- The vendor's own logo, shown once on top (the card below then shows only the name and ID).
                  Without a logo, the card's initials tile stands in for it. Brand Adda is a small "Powered by" in the footer. --}}
             @if ($vendor->logo_url)
-                <div class="vp-side-logo vp-side-logo-vendor"><img src="{{ $vendor->logo_url }}" alt="{{ $vendor->display_name }}"></div>
+                <a href="{{ route('vendor.dashboard') }}" class="vp-side-logo vp-side-logo-vendor" title="Go to Dashboard"><img src="{{ $vendor->logo_url }}" alt="{{ $vendor->display_name }} – Dashboard"></a>
             @endif
             <div class="vp-vendor-chip {{ $vendor->logo_url ? 'has-logo' : '' }}">
                 <div class="vp-mono">
