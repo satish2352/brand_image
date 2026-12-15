@@ -397,16 +397,36 @@
                             @endforeach
                         </div>
 
+                        @php
+                            $ops_lock = function (string $ps, array $photos): ?string {
+                                if ($ps === 'monitoring' && count($photos['installation']['_'] ?? []) < 3) {
+                                    return 'Upload the 3 Installation photos (Newspaper, Long and Close shot) first. Monitoring photos open after that.';
+                                }
+                                if ($ps === 'end_date' && !collect($photos['monitoring'] ?? [])->contains(fn ($set) => count($set) >= 3)) {
+                                    return 'Upload the Monitoring photos first (all 3 shots for at least one date). End Date photos open after that.';
+                                }
+                                return null;
+                            };
+                        @endphp
                         @foreach ($photoStages as $ps => $pl)
                             @php
                                 // Only the current stage can be changed. End-date photos can also be added while the campaign
                                 // is running (Monitoring), e.g. when the flex comes down early or the end date is near.
                                 $editable = $canEdit && ($ps === $panelStage || ($ps === 'end_date' && $panelStage === 'monitoring'));
+                                // Keep the order: Installation → Monitoring → End Date. A stage opens for upload only
+                                // when the stage before it has all 3 shots (Monitoring: on at least one date).
+                                $lockMsg = $ops_lock($ps, $photos);
+                                $editable = $editable && !$lockMsg;
                                 $dateKey = $ps === 'monitoring' ? $monitorDate : '_';
                                 $set = $photos[$ps][$dateKey] ?? [];
                                 $setShared = count($set) === 3 && collect($set)->every(fn ($p) => $p->shared_at);
                             @endphp
                             <div id="ops-tab-{{ $ps }}" class="ops-tabpanel" role="tabpanel" @if ($openTab !== $ps) hidden @endif>
+                                @if ($lockMsg && $canEdit && count($set) === 0)
+                                    <div style="font-size:13px;margin-bottom:12px;padding:10px 12px;background:#FEF3C7;border-radius:8px;color:#92400E">
+                                        <i class="fa-solid fa-lock"></i> {{ $lockMsg }}
+                                    </div>
+                                @endif
                                 @if ($ps === 'monitoring')
                                     {{-- Monitoring photos are taken per date the user asks for. --}}
                                     @php

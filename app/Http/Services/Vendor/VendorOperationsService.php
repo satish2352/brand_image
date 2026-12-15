@@ -232,8 +232,35 @@ class VendorOperationsService
     }
 
     /** Photos are uploaded by Super Admin ($vendor null); the vendor id stays for older rows. */
+    /**
+     * Why a stage cannot take photos yet, or null when it can. The order is kept:
+     * Monitoring needs the 3 Installation shots; End Date needs all 3 Monitoring
+     * shots for at least one date.
+     */
+    public function stageLock(MediaOperation $op, string $stage): ?string
+    {
+        $shots = fn (string $st) => MediaOperationPhoto::where('operation_id', $op->id)->where('stage', $st);
+
+        if ($stage === 'monitoring' && $shots('installation')->distinct()->count('shot_type') < count(MediaOperationPhoto::SHOTS)) {
+            return 'Upload the 3 Installation photos first. Monitoring photos open after that.';
+        }
+        if ($stage === 'end_date') {
+            $fullDay = $shots('monitoring')->select('photo_date')->groupBy('photo_date')
+                ->havingRaw('COUNT(DISTINCT shot_type) >= ?', [count(MediaOperationPhoto::SHOTS)])->exists();
+            if (!$fullDay) {
+                return 'Upload the Monitoring photos first (all 3 shots for at least one date). End Date photos open after that.';
+            }
+        }
+
+        return null;
+    }
+
     public function uploadPhoto(?Vendor $vendor, MediaOperation $op, string $stage, string $shot, ?string $date, UploadedFile $file): MediaOperationPhoto
     {
+        if ($why = $this->stageLock($op, $stage)) {
+            throw ValidationException::withMessages(['photo' => $why]);
+        }
+
         $date = $stage === 'monitoring' ? Carbon::parse($date)->toDateString() : null;
 
         // One photo per shot (per requested date for monitoring): a new upload

@@ -364,6 +364,19 @@ class VendorInventoryModuleTest extends TestCase
         $day = now()->addDays(3)->toDateString();
         $board = route('admin.vendor.operations', ['vendor_id' => $this->vendor->id, 'stage' => 'monitoring', 'op' => $op->id, 'date' => $day]);
         $this->asAdmin()->get($board)->assertOk()->assertSee('Upload monitoring photos for')->assertSee('Add Photos');
+
+        // The order is kept: no End Date photos before a full set of Monitoring photos, in either panel.
+        $this->asAdmin()->post(route('admin.vendor.operations.photo', $op->id), [
+            'stage' => 'end_date', 'shot_type' => 'newspaper', 'photo' => UploadedFile::fake()->image('early.jpg', 800, 600),
+        ])->assertSessionHasErrors(['photo' => 'Upload the Monitoring photos first (all 3 shots for at least one date). End Date photos open after that.']);
+        $this->asVendor()->post(route('vendor.operations.photo', $op->id), [
+            'stage' => 'end_date', 'shot_type' => 'long', 'photo' => UploadedFile::fake()->image('early.jpg', 800, 600),
+        ])->assertSessionHasErrors('photo');
+        $this->assertSame(0, $op->photos()->where('stage', 'end_date')->count());
+        $this->flushSession();
+        $this->asAdmin()->get(route('admin.vendor.operations', ['vendor_id' => $this->vendor->id, 'stage' => 'monitoring', 'op' => $op->id, 'tab' => 'end_date']))
+            ->assertOk()->assertSee('End Date photos open after that.');
+
         foreach (['newspaper', 'long', 'close'] as $shot) {
             $this->asAdmin()->post(route('admin.vendor.operations.photo', $op->id), [
                 'vendor_id' => $this->vendor->id, 'return_stage' => 'monitoring',
