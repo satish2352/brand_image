@@ -365,7 +365,7 @@
                                     <span class="am-label" style="margin-top:0">Hoardings updated per day</span>
                                     <div class="am-muted" style="font-size:12px;margin-bottom:8px">
                                         The box shows the number each daily run uses. Change it and save to set your own (e.g. 250).
-                                        Automatic = active hoardings ({{ number_format($amActive) }} now) ÷ refresh days; clear the box to go back to it.
+                                        Automatic = active hoardings ({{ number_format($amActive) }} now) ÷ the days entered under Limits &amp; advanced settings (Places, for / Traffic, refresh every); clear the box to go back to it.
                                         Changes apply from the next daily run; the daily API limits still apply.</div>
                                     @foreach ([['places', 'Nearby places (' . ($settings['places_provider'] === 'geoapify' ? 'Geoapify' : 'TomTom') . ')', 3000], ['traffic', 'Traffic (TomTom Traffic)', 2500]] as [$k, $t, $cap])
                                         @php
@@ -411,7 +411,7 @@
                                     <div class="am-muted" style="font-size:11px">7 = once a week. Auto makes it longer by itself when there are too many hoardings for the free limits.</div></label>
                                     <input id="amd" name="auto_min_days" type="number" min="1" max="90" class="form-control" value="{{ old('auto_min_days', $settings['auto_min_days']) }}" required></div>
                                 @if ($settings['auto_cycle'])
-                                    <div class="am-muted" style="font-size:12px;margin-bottom:6px">Auto is on, so the two below are only used if you turn Auto off.</div>
+                                    <div class="am-muted" style="font-size:12px;margin-bottom:6px">Auto is on: the hoardings per day still follow the two below; Auto only decides when saved data is due again.</div>
                                 @endif
                                 <div class="am-limit"><label for="pcd" style="margin:0;font-size:13px;color:#111827">Places, for (days)</label>
                                     <input id="pcd" name="places_cache_days" type="number" min="1" max="365" class="form-control" value="{{ old('places_cache_days', $settings['places_cache_days']) }}" required @if ($settings['auto_cycle']) title="Used when Auto is off" @endif></div>

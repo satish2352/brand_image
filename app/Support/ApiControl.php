@@ -119,6 +119,10 @@ class ApiControl
             return;
         }
 
+        // The days the admin typed in (Places, for / Traffic, refresh every), before Auto changes them:
+        // the automatic hoardings-per-day number follows these, like the planner does.
+        $enteredDays = ['places' => $s['places_cache_days'], 'traffic' => $s['traffic_refresh_days']];
+
         // Auto: as hoardings are added (15,000 this month, 20,000 next), the refresh days grow so the
         // hourly runs keep fitting inside the free plans. The hand-set days apply when Auto is off.
         if ($s['auto_cycle']) {
@@ -151,6 +155,7 @@ class ApiControl
             'services.api_control.traffic_auto'   => $s['traffic_auto'],
             'services.api_control.spread_evenly'  => $s['spread_evenly'],
             'services.api_control.per_day' => ['places' => $s['places_per_day'], 'traffic' => $s['traffic_per_day']],
+            'services.api_control.entered_days' => $enteredDays,
         ]);
     }
 
@@ -241,11 +246,12 @@ class ApiControl
     /** The automatic number for today: active hoardings ÷ refresh days, +10%. */
     public static function autoPerDay(string $kind): int
     {
-        $days = $kind === 'traffic'
-            ? max(1, (int) config('services.tomtom.traffic_refresh_days', self::REFRESH_DAYS))
-            : max(1, (int) config('services.geoapify.cache_days', self::REFRESH_DAYS));
+        // Active hoardings ÷ the days entered on the page (e.g. 4,612 ÷ 20 = 231), same as the planner.
+        $days = max(1, (int) (config('services.api_control.entered_days.' . $kind)
+            ?? ($kind === 'traffic' ? config('services.tomtom.traffic_refresh_days') : config('services.geoapify.cache_days'))
+            ?? self::REFRESH_DAYS));
 
-        return (int) ceil(self::activeHoardings() / $days * 1.1);
+        return (int) ceil(self::activeHoardings() / $days);
     }
 
     /* ======================= AUTOMATIC RUN TIMES ======================= */

@@ -144,14 +144,14 @@ class ApiRequestManagerTest extends TestCase
     public function test_hoardings_per_day_are_automatic_or_set_by_admin(): void
     {
         config(['services.tomtom.traffic_refresh_days' => 7, 'services.geoapify.cache_days' => 7, 'services.api_control.spread_evenly' => true,
-            'services.api_control.per_day' => ['places' => 0, 'traffic' => 0]]);
-        $auto = (int) ceil(ApiControl::activeHoardings() / 7 * 1.1);
+            'services.api_control.per_day' => ['places' => 0, 'traffic' => 0], 'services.api_control.entered_days' => ['places' => 7, 'traffic' => 7]]);
+        $auto = (int) ceil(ApiControl::activeHoardings() / 7);
         $this->assertSame($auto, ApiControl::perDay('traffic'));          // nothing set: follows the hoardings
 
         // One more active hoarding changes it by itself.
         MediaManagement::forceCreate(array_merge($this->media->getAttributes(), ['id' => null, 'hoarding_code' => 'HDAPI' . random_int(10000, 99999)]));
-        config(['services.tomtom.traffic_refresh_days' => 1]);
-        $this->assertSame(ApiControl::activeHoardings() + (int) ceil(ApiControl::activeHoardings() * 0.1), ApiControl::perDay('traffic'));
+        config(['services.api_control.entered_days.traffic' => 1]);
+        $this->assertSame(ApiControl::activeHoardings(), ApiControl::perDay('traffic'));
 
         $form = ['places_provider' => 'geoapify', 'geoapify_daily_limit' => 3000, 'tomtom_daily_limit' => 0,
             'tomtom_traffic_daily_limit' => 2000, 'tomtom_plan_daily_limit' => 2500, 'places_cache_days' => 30,
@@ -283,9 +283,21 @@ class ApiRequestManagerTest extends TestCase
         $this->assertFalse(ApiControl::plan(10000, 7, 60, 'tomtom')['tomtom_ok']);
     }
 
+    public function test_automatic_per_day_follows_the_entered_days_even_with_auto_on(): void
+    {
+        // e.g. 4,612 hoardings, 20 days entered → 231 a day, even while Auto refresh days is on.
+        ApiControl::save($this->defaults(['auto_cycle' => true, 'places_cache_days' => 20, 'traffic_refresh_days' => 20,
+            'places_per_day' => 0, 'traffic_per_day' => 0]));
+        ApiControl::apply();
+        $expected = (int) ceil(ApiControl::activeHoardings() / 20);
+        $this->assertSame($expected, ApiControl::perDay('places'));
+        $this->assertSame($expected, ApiControl::perDay('traffic'));
+        $this->assertSame($expected, ApiControl::plan(ApiControl::activeHoardings(), 20, 60, 'geoapify')['per_day']);
+    }
+
     public function test_hourly_runs_spread_the_cycle_evenly(): void
     {
-        $per = (int) ceil(ApiControl::activeHoardings() / 8 * 1.1);
+        $per = (int) ceil(ApiControl::activeHoardings() / 8);
         $this->assertSame($per, ApiControl::scheduleRoom('traffic') + ApiUsageLog::where('provider', 'tomtom_traffic')->where('source', 'scheduler')
             ->where('requested_at', '>=', now()->startOfDay())->where('credits_consumed', '>', 0)->count());
 
