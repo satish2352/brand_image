@@ -372,10 +372,11 @@ class MediaInsightsTest extends TestCase
         foreach (range(1, 5) as $i) {
             $this->media(['latitude' => 19.9 + $i / 100, 'longitude' => 73.7]);
         }
-        // 9 credits left → at most 3 requests of up to 3 credits.
+        // 9 credits left → at most 3 requests of up to 3 credits. A fixed --limit
+        // leaves out the even daily spread, so only the credit budget caps it.
         $this->spend('geoapify', 2491, now());
 
-        $this->artisan('insights:enrich')->assertSuccessful();
+        $this->artisan('insights:enrich', ['--limit' => 10])->assertSuccessful();
 
         Queue::assertPushed(EnrichMediaInsightsJob::class, 3);
         Queue::assertPushedOn('insights', EnrichMediaInsightsJob::class);
@@ -582,6 +583,10 @@ class MediaInsightsTest extends TestCase
         Schema::create('settings', fn(Blueprint $t) => [$t->id(), $t->string('key')->unique(), $t->text('value')->nullable(), $t->string('group')->nullable(), $t->timestamps()]);
 
         (require database_path('migrations/2026_09_26_100000_create_media_insights_tables.php'))->up();
+        // The panel also reads stored traffic, manual values and value history.
+        (require database_path('migrations/2026_10_01_100000_create_hoarding_traffic_data_table.php'))->up();
+        (require database_path('migrations/2026_12_16_110000_create_media_insight_overrides_and_history.php'))->up();
+        (require database_path('migrations/2026_12_16_120000_add_sources_to_media_insight_history.php'))->up();
     }
 
     private function seedMasters(): void

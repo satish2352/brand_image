@@ -533,13 +533,13 @@ class ApiRequestManagerTest extends TestCase
 
     public function test_api_refresh_keeps_previous_and_new_traffic_level(): void
     {
-        $this->fakeTomTom();                                   // 30 of 50 km/h → Heavy traffic
-        app(HoardingTrafficService::class)->fetchAndStore($this->media->id, 'admin', 1);
-
-        Http::fake(['*' => Http::response(['flowSegmentData' => [
-            'frc' => 'FRC2', 'currentSpeed' => 50, 'freeFlowSpeed' => 50, 'currentTravelTime' => 72,
+        $flow = fn ($speed) => Http::response(['flowSegmentData' => [
+            'frc' => 'FRC2', 'currentSpeed' => $speed, 'freeFlowSpeed' => 50, 'currentTravelTime' => 120,
             'freeFlowTravelTime' => 72, 'confidence' => 0.9, 'roadClosure' => false,
-        ]], 200)]);
+        ]], 200);
+        // First refresh: 30 of 50 km/h → Heavy traffic; second: 50 of 50 → Free-flowing.
+        Http::fake(['*' => Http::sequence()->pushResponse($flow(30))->pushResponse($flow(50))]);
+        app(HoardingTrafficService::class)->fetchAndStore($this->media->id, 'admin', 1);
         app(HoardingTrafficService::class)->fetchAndStore($this->media->id, 'admin', 1);
 
         $h = DB::table('media_insight_history')->where('media_id', $this->media->id)->where('field', 'traffic')->latest('id')->first();
