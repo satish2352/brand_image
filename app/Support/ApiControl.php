@@ -83,7 +83,8 @@ class ApiControl
             'tomtom_plan_daily_limit' => self::int('api_tomtom_plan_daily_limit', (int) config('services.tomtom.plan_daily_limit', 2500)),
             'places_auto'          => Setting::getBool('api_places_auto', true),
             'traffic_auto'         => Setting::getBool('api_traffic_auto', true),
-            'fetch_on_view'        => Setting::getBool('api_fetch_on_view', (bool) config('services.insights.fetch_on_view', true)),
+            // The website never calls the providers: pages show stored data only.
+            'fetch_on_view'        => false,
             'places_cache_days'    => self::int('api_places_cache_days', self::REFRESH_DAYS, 1),
             'traffic_refresh_days' => self::int('api_traffic_refresh_days', self::REFRESH_DAYS, 1),
             'geoapify_places'      => in_array($n = self::int('api_geoapify_places', (int) config('services.geoapify.limit', 60), 1), self::PLACES_CHOICES, true) ? $n : 60,
@@ -95,9 +96,9 @@ class ApiControl
             'auto_min_days'        => self::int('api_auto_min_days', self::AUTO_MIN_DAYS, 1),
             // Automatic run times: how often, and the hours they may run in (0–24 = any time;
             // e.g. 22 → 6 = nights only).
-            // The places run is fixed at once a day (at the start of the run window); only traffic can run more often.
+            // Both automatic runs are fixed at once a day, at the start of the run window.
             'run_places_every'     => 'daily',
-            'run_traffic_every'    => array_key_exists($e = (string) Setting::get('api_run_traffic_every', 'hourly'), self::RUN_EVERY) ? $e : 'hourly',
+            'run_traffic_every'    => 'daily',
             'run_from_hour'        => min(23, self::int('api_run_from_hour', 0)),
             'run_to_hour'          => min(24, self::int('api_run_to_hour', 24)),
         ];
@@ -222,7 +223,7 @@ class ApiControl
         try {
             $s = self::settings();
         } catch (Throwable) {
-            $s = ['run_places_every' => 'daily', 'run_traffic_every' => 'hourly', 'run_from_hour' => 0, 'run_to_hour' => 24];
+            $s = ['run_places_every' => 'daily', 'run_traffic_every' => 'daily', 'run_from_hour' => 0, 'run_to_hour' => 24];
         }
 
         return $s;

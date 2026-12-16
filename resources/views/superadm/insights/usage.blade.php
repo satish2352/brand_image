@@ -8,7 +8,7 @@
             'quota_blocked' => ['#FEF3C7', '#92400E'], 'quota_exceeded' => ['#FEE2E2', '#991B1B'], 'disabled' => ['#F1F5F9', '#334155'],
             'not_configured' => ['#F1F5F9', '#334155'], 'missing_location' => ['#F1F5F9', '#334155'],
         ];
-        $sourceLabel = ['scheduler' => 'Hourly run', 'viewer' => 'Page view', 'admin' => 'Super Admin', 'admin_batch' => 'Run now', 'job' => 'Hourly run'];
+        $sourceLabel = ['scheduler' => 'Daily run', 'viewer' => 'Page view', 'admin' => 'Super Admin', 'admin_batch' => 'Run now', 'job' => 'Daily run'];
         $on = fn ($k) => $settings[$k] ? 'checked' : '';
     @endphp
     <style>
@@ -156,7 +156,7 @@
                     <div class="am-tile">
                         <h6><i class="mdi mdi-clock-outline" style="color:#0F766E"></i> Automatic updates</h6>
                         @if (!$hourlyWanted)
-                            <p>Switched off. Data is fetched only when a page is opened or from <b>Run now</b>.</p>
+                            <p>Switched off. No automatic runs: data is fetched only from <b>Run now</b> or an admin's <b>Refresh Insights</b>. The website shows stored data only.</p>
                         @elseif ($cronOk)
                             <p><b style="color:#166534">Server scheduler running</b> (checked {{ $beat->diffForHumans() }}).
                                 Places {{ strtolower($runLabel('places')) }}, traffic {{ strtolower($runLabel('traffic')) }}, {{ $anyTime ? 'any time of day' : 'between ' . $hourLabel($settings['run_from_hour']) . ' and ' . $hourLabel($settings['run_to_hour']) }}.
@@ -168,7 +168,7 @@
                                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText(document.getElementById('amCron').innerText);this.innerText='Copied'">Copy</button>
                             </div>
                         @endif
-                        <p class="am-muted">Each day it fetches about <b style="color:#111827">{{ number_format($autoNow['places_per_day']) }}</b> hoardings for places and <b style="color:#111827">{{ number_format($autoNow['traffic_per_day']) }}</b> for traffic, keeping 20% of each limit free for page views.</p>
+                        <p class="am-muted">Each day it fetches about <b style="color:#111827">{{ number_format($autoNow['places_per_day']) }}</b> hoardings for places and <b style="color:#111827">{{ number_format($autoNow['traffic_per_day']) }}</b> for traffic, keeping 20% of each limit free for Run now and Refresh Insights.</p>
                     </div>
                 </div>
             </div>
@@ -299,7 +299,7 @@
                         <div class="am-muted mt-2" style="font-size:12px">
                             Worst case: every Geoapify answer is full. Keep some room for pages opened by visitors and for Super Admin runs.
                             @if ($plan['room']['places'] !== null)
-                                Today the hourly runs may still fetch <b>{{ number_format($plan['room']['places']) }}</b> for places and <b>{{ number_format($plan['room']['traffic']) }}</b> for traffic.
+                                Today the daily runs may still fetch <b>{{ number_format($plan['room']['places']) }}</b> for places and <b>{{ number_format($plan['room']['traffic']) }}</b> for traffic.
                             @endif
                         </div>
                     </div>
@@ -322,9 +322,8 @@
                                     ['tomtom_enabled', 'TomTom Places', 'Off: no TomTom place requests.'],
                                     ['tomtom_traffic_enabled', 'TomTom Traffic', 'Off: no traffic requests; saved traffic is shown.'],
                                     ['places_auto', 'Daily places run', 'Fetches places for due hoardings once a day.'],
-                                    ['traffic_auto', 'Hourly traffic run', 'Fetches traffic for due hoardings every hour.'],
-                                    ['fetch_on_view', 'Fetch when a page is opened', 'A hoarding with no places yet is fetched when someone opens it.'],
-                                    ['spread_evenly', 'Spread evenly over the cycle', 'Hourly runs fetch about hoardings ÷ refresh days each day, not everything at once.'],
+                                    ['traffic_auto', 'Daily traffic run', 'Fetches traffic for due hoardings once a day.'],
+                                    ['spread_evenly', 'Spread evenly over the cycle', 'Each daily run fetches about hoardings ÷ refresh days, not everything at once.'],
                                     ['auto_cycle', 'Auto refresh days', 'Refreshes each hoarding once a week (or the days set under Limits & advanced settings), and less often by itself when there are too many hoardings for the free limits.'],
                                 ] as [$k, $t, $help])
                                     <div class="am-row">
@@ -338,8 +337,8 @@
                                 @foreach (['places' => 'Places run', 'traffic' => 'Traffic run'] as $rk => $rl)
                                     <div class="am-limit" style="grid-template-columns:1fr 170px"><label for="run_{{ $rk }}" style="margin:0;font-size:13px;color:#111827">{{ $rl }}</label>
                                         <select id="run_{{ $rk }}" name="run_{{ $rk }}_every" class="form-control">
-                                            {{-- Places: once a day only. Traffic: any of the choices. --}}
-                                            @foreach ($rk === 'places' ? ['daily' => \App\Support\ApiControl::RUN_EVERY['daily']] : \App\Support\ApiControl::RUN_EVERY as $ek => [$el])<option value="{{ $ek }}" @selected($settings['run_' . $rk . '_every'] === $ek)>{{ $el }}</option>@endforeach
+                                            {{-- Places and traffic: once a day only. --}}
+                                            @foreach (['daily' => \App\Support\ApiControl::RUN_EVERY['daily']] as $ek => [$el])<option value="{{ $ek }}" @selected($settings['run_' . $rk . '_every'] === $ek)>{{ $el }}</option>@endforeach
                                         </select></div>
                                 @endforeach
                                 <div style="padding:8px 0">

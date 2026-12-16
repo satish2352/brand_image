@@ -163,10 +163,11 @@ class InsightsUsageController extends Controller
         ]);
         $data['auto_min_days'] = (int) ($data['auto_min_days'] ?? ApiControl::AUTO_MIN_DAYS);
         $data['run_places_every'] = 'daily'; // the places run is always once a day
-        $data['run_traffic_every'] = $data['run_traffic_every'] ?? 'hourly';
+        $data['run_traffic_every'] = 'daily'; // the traffic run is always once a day
+        $data['fetch_on_view'] = false;       // the website never calls the providers
         $data['run_from_hour'] = (int) ($data['run_from_hour'] ?? 0);
         $data['run_to_hour'] = (int) ($data['run_to_hour'] ?? 24);
-        foreach (['geoapify_enabled', 'tomtom_enabled', 'tomtom_traffic_enabled', 'places_auto', 'traffic_auto', 'fetch_on_view', 'spread_evenly', 'auto_cycle'] as $k) {
+        foreach (['geoapify_enabled', 'tomtom_enabled', 'tomtom_traffic_enabled', 'places_auto', 'traffic_auto', 'spread_evenly', 'auto_cycle'] as $k) {
             $data[$k] = $request->boolean($k);
         }
 

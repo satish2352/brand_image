@@ -325,30 +325,31 @@ class ApiRequestManagerTest extends TestCase
 
     public function test_run_times_are_set_from_super_admin(): void
     {
-        // Saved from the page: traffic every 3 hours, nights only (10 PM → 6 AM). Places always run once a day,
-        // even if another choice is sent.
+        // Saved from the page: nights only (10 PM → 6 AM). Places and traffic always run once a day,
+        // at the start of the window, even if another choice is sent.
         $this->asAdmin()->post(route('media.insights.usage.save'), $this->defaults([
-            'run_places_every' => 'every3', 'run_traffic_every' => 'every3', 'run_from_hour' => 22, 'run_to_hour' => 6,
+            'run_places_every' => 'every3', 'run_traffic_every' => 'hourly', 'run_from_hour' => 22, 'run_to_hour' => 6,
         ]))->assertRedirect();
         $this->assertSame('daily', ApiControl::settings()['run_places_every']);
-        $this->assertSame('0 22 * * *', ApiControl::runCron('places'));     // once a day, at the start of the window
-        $this->assertSame('0 */3 * * *', ApiControl::runCron('traffic'));
+        $this->assertSame('daily', ApiControl::settings()['run_traffic_every']);
+        $this->assertSame('0 22 * * *', ApiControl::runCron('places'));
+        $this->assertSame('0 22 * * *', ApiControl::runCron('traffic'));
 
         $at = fn (int $h) => now()->setTime($h, 0);
         $this->assertTrue(ApiControl::inRunWindow($at(23)));
         $this->assertTrue(ApiControl::inRunWindow($at(3)));
         $this->assertFalse(ApiControl::inRunWindow($at(12)));
 
-        // Today's share is split over the runs still to come today, this one included.
-        ApiControl::save($this->defaults(['run_traffic_every' => 'hourly', 'run_from_hour' => 0, 'run_to_hour' => 24]));
-        $this->assertSame(100, ApiControl::runShare('traffic', 400, $at(20)));  // 20, 21, 22, 23 → 4 runs
-        $this->assertSame(400, ApiControl::runShare('traffic', 400, $at(23)));  // last run of the day takes the rest
-        $this->assertSame('0 * * * *', ApiControl::runCron('traffic'));
-        $this->assertSame('0 0 * * *', ApiControl::runCron('places'));       // places: once a day, at midnight here
-        $this->assertSame(400, ApiControl::runShare('places', 400, $at(0)));   // the one daily run takes it all
+        // Any time of day: both runs at midnight, and the one daily run takes all of today's share.
+        ApiControl::save($this->defaults(['run_from_hour' => 0, 'run_to_hour' => 24]));
+        $this->assertSame('0 0 * * *', ApiControl::runCron('places'));
+        $this->assertSame('0 0 * * *', ApiControl::runCron('traffic'));
+        $this->assertSame(400, ApiControl::runShare('places', 400, $at(0)));
+        $this->assertSame(400, ApiControl::runShare('traffic', 400, $at(0)));
 
-        // The page offers only "Once a day" for the places run.
-        $this->asAdmin()->get(route('media.insights.usage'))->assertOk()->assertSee('Daily places run');
+        // The page offers only "Once a day" for both runs.
+        $this->asAdmin()->get(route('media.insights.usage'))->assertOk()
+            ->assertSee('Daily places run')->assertSee('Daily traffic run')->assertDontSee('Every 2 hours');
     }
 
     public function test_page_shows_whether_the_server_scheduler_runs(): void
