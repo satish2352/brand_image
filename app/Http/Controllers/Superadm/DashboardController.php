@@ -92,7 +92,10 @@ class DashboardController extends Controller
             $ongoingCampaignCount = $liveStats['ongoingCampaignCount'];
 
 
+            $apiFailures = \App\Support\ApiFailureAlert::recent(24);
+
             return view('dashboard.dashboard', compact(
+                'apiFailures',
                 'allArea',
                 'allcity',
                 'allvendor',

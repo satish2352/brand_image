@@ -46,6 +46,12 @@ class ApiUsageLog extends Model
         'requested_at' => 'datetime',
     ];
 
+    /** A failed Geoapify / TomTom request alerts Super Admin (bell, email, dashboard). */
+    protected static function booted(): void
+    {
+        static::created(fn (self $log) => \App\Support\ApiFailureAlert::handle($log));
+    }
+
     /**
      * Rows older than INSIGHTS_LOG_RETENTION_DAYS (default 180) are deleted by
      * the daily `model:prune` schedule. Budgets only read the current day /

@@ -1,6 +1,24 @@
 @extends('superadm.layout.master')
 
 @section('content')
+    @if (!empty($apiFailures))
+        <div class="alert alert-danger d-flex justify-content-between align-items-start flex-wrap" role="alert"
+             style="border-left:5px solid #DC2626;border-radius:10px;gap:10px">
+            <div>
+                <div style="font-weight:700;font-size:15px;margin-bottom:4px">
+                    <i class="fa-solid fa-triangle-exclamation"></i> Location Insights API problem in the last 24 hours
+                </div>
+                @foreach ($apiFailures as $f)
+                    <div style="margin-top:4px">
+                        <b>{{ $f['label'] }}:</b> {{ $f['reason'] }}
+                        <span class="text-muted">· {{ $f['count'] }} failed {{ \Illuminate\Support\Str::plural('request', $f['count']) }}, last at {{ $f['last_at'] }}</span>
+                        <div style="font-size:13px">{{ $f['todo'] }}</div>
+                    </div>
+                @endforeach
+            </div>
+            <a href="{{ route('media.insights.usage') }}" class="btn btn-sm btn-danger" style="white-space:nowrap">Open API Request Manager</a>
+        </div>
+    @endif
     <!-- ============================================================== -->
     <!-- Start Page Content -->
     <!-- ============================================================== -->

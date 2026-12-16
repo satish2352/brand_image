@@ -404,6 +404,31 @@ class ApiRequestManagerTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_failed_api_request_alerts_admin_once_and_shows_on_dashboard(): void
+    {
+        \Illuminate\Support\Facades\Mail::fake();
+        \Illuminate\Support\Facades\Cache::flush();
+        config(['mail.admin_email' => 'alerts@example.test', 'services.insights.retry_times' => 0]);
+        Http::fake(['*' => Http::response(['error' => 'forbidden'], 403)]);
+
+        app(HoardingTrafficService::class)->fetchAndStore($this->media->id, 'admin', 1);
+        app(HoardingTrafficService::class)->fetchAndStore($this->media->id, 'admin', 1);
+
+        // One bell notification for two failures of the same kind.
+        $this->assertSame(1, DB::table('panel_notifications')->where('type', 'api_failed')
+            ->where('created_at', '>=', now()->subMinute())->count());
+        $this->assertStringContainsString('TomTom Traffic failed: API key rejected (HTTP 403)',
+            (string) DB::table('panel_notifications')->where('type', 'api_failed')->latest('id')->value('title'));
+
+        // The dashboard warns until the API works again.
+        $this->asAdmin()->get(route('dashboard'))->assertOk()
+            ->assertSee('Location Insights API problem')->assertSee('API key rejected (HTTP 403)');
+
+        $failures = \App\Support\ApiFailureAlert::recent();
+        $this->assertSame('tomtom_traffic', $failures[0]['provider']);
+        $this->assertSame(2, $failures[0]['count']);
+    }
+
     public function test_traffic_run_stops_after_repeated_tomtom_errors(): void
     {
         config(['services.insights.retry_times' => 0]);
