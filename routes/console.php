@@ -1,56 +1,80 @@
 <?php
 
+use App\Support\ApiControl;
+use App\Support\CronLog;
+use Illuminate\Console\Scheduling\Event;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Support\Stringable;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
 /*
-| Vendor Inventory module: keep the vendor activity log to the last 6 months
-| (VendorActivityLog::RETENTION_MONTHS). Needs the scheduler running:
+| The server needs one cron line:
 |   * * * * * php /path/to/artisan schedule:run >> /dev/null 2>&1
+|
+| Every task below is written to scheduled_run_logs (Super Admin → API Request
+| Manager → Automatic run log). A run that fails or stops early alerts Brand
+| Adda in the admin bell and by email to ADMIN_EMAIL (at most every 6 hours per
+| task). See App\Support\CronLog.
 */
-Schedule::command('model:prune', [
-    '--model' => [\App\Models\VendorActivityLog::class],
-])->dailyAt('02:00');
+$logged = function (Event $event, string $task, string $command): Event {
+    return $event
+        ->before(fn () => CronLog::start($task, $command))
+        ->onSuccess(fn (Stringable $output) => CronLog::finish($task, true, (string) $output))
+        ->onFailure(fn (Stringable $output) => CronLog::finish($task, false, (string) $output));
+};
 
-/* ============ MEDIA LOCATION INSIGHTS ============
-   Needs the server cron: * * * * * php artisan schedule:run
-   and a worker for the "insights" queue (see deployment notes).
-
-   Run times are set in Super Admin → API Request Manager (how often, and the
-   hours they may run in). --sync does the work in this process, so the one
-   cron line is all the server needs (no queue worker). Each run takes only its
-   share of the day's hoardings and stays within the free daily limits. */
-Schedule::call(fn () => \Illuminate\Support\Facades\Cache::forever(\App\Support\ApiControl::HEARTBEAT_KEY, now()->timestamp))
+/* Lets the API Request Manager show whether the server scheduler runs. */
+Schedule::call(fn () => Cache::forever(ApiControl::HEARTBEAT_KEY, now()->timestamp))
     ->everyMinute()
     ->name('scheduler-heartbeat');
 
-Schedule::command('insights:enrich --sync')
-    ->cron(\App\Support\ApiControl::runCron('places'))
-    ->when(fn () => \App\Support\ApiControl::autoRun('places') && \App\Support\ApiControl::inRunWindow())
-    ->withoutOverlapping()
-    ->onOneServer();
+/* ============ MEDIA LOCATION INSIGHTS ============
+   Run times are set in Super Admin → API Request Manager (places: once a day;
+   traffic: how often), within the hours set there. --sync does the work in this
+   process, so the one cron line is all the server needs (no queue worker). Each
+   run takes only its share of the day's hoardings and stays within the free
+   daily limits.
+
+   runInBackground: the places and traffic runs start together and neither
+   holds up the other or the heartbeat. withoutOverlapping(180): a run that is
+   still going is not started twice; if a run is killed, its lock frees itself
+   after 3 hours instead of blocking the next day's run. */
+$logged(Schedule::command('insights:enrich --sync'), 'places', 'insights:enrich --sync')
+    ->cron(ApiControl::runCron('places'))
+    ->when(fn () => ApiControl::autoRun('places') && ApiControl::inRunWindow())
+    ->withoutOverlapping(180)
+    ->onOneServer()
+    ->runInBackground();
 
 /* ============ HOARDING TRAFFIC (TomTom Traffic Flow) ============
-   Hourly, but it only calls TomTom for hoardings that are due: no traffic
-   row yet, next_refresh_at passed (every 15 days per hoarding) or moved.
-   Capped by TOMTOM_TRAFFIC_DAILY_LIMIT. Runs in-process — no queue worker. */
-Schedule::command('refresh:hoarding-traffic')
-    ->cron(\App\Support\ApiControl::runCron('traffic'))
-    ->when(fn () => \App\Support\ApiControl::autoRun('traffic') && \App\Support\ApiControl::inRunWindow())
-    ->withoutOverlapping()
-    ->onOneServer();
+   Only calls TomTom for hoardings that are due. Capped by the daily limit set
+   in the API Request Manager. Stops early after repeated TomTom errors. */
+$logged(Schedule::command('refresh:hoarding-traffic'), 'traffic', 'refresh:hoarding-traffic')
+    ->cron(ApiControl::runCron('traffic'))
+    ->when(fn () => ApiControl::autoRun('traffic') && ApiControl::inRunWindow())
+    ->withoutOverlapping(180)
+    ->onOneServer()
+    ->runInBackground();
 
-/* Notifications (admin bell + vendor / admin panels): keep the last 6 months and delete
-   older ones (read or not) every night. See Notification / PanelNotification::prunable. */
-Schedule::command('model:prune', [
+/* ============ NIGHTLY CLEAN-UP ============
+   Vendor activity log, notifications (admin bell + panels) and the API request
+   log keep 6 months; this run log keeps 90 days. Spread out from 2 AM. */
+$logged(Schedule::command('model:prune', ['--model' => [\App\Models\VendorActivityLog::class]]), 'prune-vendor', 'model:prune VendorActivityLog')
+    ->dailyAt('02:00')->withoutOverlapping(60)->onOneServer();
+
+$logged(Schedule::command('model:prune', [
     '--model' => [\App\Models\Notification::class, \App\Models\PanelNotification::class],
-])->dailyAt('02:15');
+]), 'prune-notify', 'model:prune Notification, PanelNotification')
+    ->dailyAt('02:15')->withoutOverlapping(60)->onOneServer();
 
-/* Keep the API usage log bounded (see ApiUsageLog::prunable). */
-Schedule::command('model:prune', ['--model' => [\App\Models\ApiUsageLog::class]])
-    ->daily();
+$logged(Schedule::command('model:prune', ['--model' => [\App\Models\ApiUsageLog::class]]), 'prune-api-log', 'model:prune ApiUsageLog')
+    ->dailyAt('02:30')->withoutOverlapping(60)->onOneServer();
+
+$logged(Schedule::command('model:prune', ['--model' => [\App\Models\ScheduledRunLog::class]]), 'prune-cron-log', 'model:prune ScheduledRunLog')
+    ->dailyAt('02:45')->withoutOverlapping(60)->onOneServer();

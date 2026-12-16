@@ -4,7 +4,9 @@ namespace App\Console\Commands;
 
 use App\Http\Services\Insights\MediaInsightsService;
 use App\Jobs\EnrichMediaInsightsJob;
+use App\Support\CronLog;
 use Illuminate\Console\Command;
+use Throwable;
 
 /**
  * Queue hoardings that are due a nearby-places refresh.
@@ -27,7 +29,30 @@ class EnrichMediaInsights extends Command
 
     protected $description = 'Queue nearby-places refresh for hoardings that are due, within the API credit budget';
 
+    /** Stop the run after this many failed hoardings in a row (provider down), to save the free limit. */
+    public const MAX_FAILS_IN_A_ROW = 5;
+
+    /** Set by SIGTERM / SIGINT: finish the current hoarding, then stop cleanly. */
+    private bool $shutdown = false;
+
     public function handle(MediaInsightsService $insights): int
+    {
+        if (defined('SIGTERM')) {
+            $this->trap([SIGTERM, SIGINT], fn () => $this->shutdown = true);
+        }
+
+        try {
+            return $this->run_($insights);
+        } catch (Throwable $e) {
+            // Fail cleanly: the run log records it and Brand Adda is alerted.
+            report($e);
+            $this->error('Places run failed: ' . $e->getMessage());
+
+            return self::FAILURE;
+        }
+    }
+
+    private function run_(MediaInsightsService $insights): int
     {
         $quota = $insights->quota();
 
@@ -68,12 +93,35 @@ class EnrichMediaInsights extends Command
             return self::SUCCESS;
         }
 
+        $inARow = 0;
         foreach ($ids as $id) {
+            if ($this->shutdown) {
+                $this->warn(CronLog::STOPPED_MARK . ' Shutdown requested; stopped cleanly. The rest is fetched on the next run.');
+                break;
+            }
             if ($this->option('sync')) {
-                $r = $insights->refresh($id, null, 'scheduler');
+                try {
+                    $r = $insights->refresh($id, null, 'scheduler');
+                } catch (Throwable $e) {
+                    // One hoarding's error (bad data, DB hiccup) must not end the run.
+                    report($e);
+                    $r = ['status' => 'failed'];
+                }
                 $this->line("  #{$id}: {$r['status']}");
                 if ($r['status'] === 'quota_blocked') {
                     $this->warn('Budget reached; stopping.');
+                    break;
+                }
+                // Provider down (already retried): stop instead of spending today's limit on errors.
+                if (in_array($r['status'], ['quota_exceeded', 'disabled'], true)) {
+                    $this->warn(CronLog::STOPPED_MARK . ' ' . ($r['status'] === 'disabled'
+                        ? 'Places requests were switched off by Super Admin; stopping.'
+                        : 'The provider returned 429 (quota or rate limit); stopping this run.'));
+                    break;
+                }
+                $inARow = $r['status'] === 'failed' ? $inARow + 1 : 0;
+                if ($inARow >= self::MAX_FAILS_IN_A_ROW) {
+                    $this->warn(CronLog::STOPPED_MARK . " {$inARow} hoardings failed in a row; stopping this run. Check the request log.");
                     break;
                 }
             } else {

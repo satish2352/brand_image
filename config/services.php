@@ -61,6 +61,11 @@ return [
         'fetch_on_view' => (bool) env('INSIGHTS_FETCH_ON_VIEW', true),
         // api_usage_logs rows older than this are pruned daily (min 35).
         'log_retention_days' => (int) env('INSIGHTS_LOG_RETENTION_DAYS', 180),
+        // Geoapify / TomTom: a network error or HTTP 5xx is retried this many more
+        // times (0–3), waiting retry_sleep_ms first (200–10000) and doubling after.
+        // 4xx (bad key, 429 quota) is never retried. See App\Support\OutboundRateLimit.
+        'retry_times'    => (int) env('INSIGHTS_RETRY_TIMES', 2),
+        'retry_sleep_ms' => (int) env('INSIGHTS_RETRY_SLEEP_MS', 1000),
     ],
 
     /* ---------------- Geoapify Places (Media Location Insights) ----------------
@@ -89,8 +94,8 @@ return [
         'cache_days'        => (int) env('GEOAPIFY_CACHE_DAYS', 90),
         // Rounding for the shared location cache (3 dp ≈ 110 m).
         'coord_precision'   => (int) env('GEOAPIFY_COORD_PRECISION', 3),
-        // Scheduled batch: hoardings queued per run, and the request rate the
-        // queued jobs are held to (free plan allows 5 requests/second).
+        // Scheduled batch: hoardings queued per run. requests_per_second caps every
+        // Geoapify call (pages, Refresh, Run now, runs, queue); the free plan allows 5.
         'batch_size'        => (int) env('GEOAPIFY_BATCH_SIZE', 500),
         'requests_per_second' => (int) env('GEOAPIFY_REQUESTS_PER_SECOND', 4),
     ],
@@ -123,7 +128,7 @@ return [
         'cache_days'        => (int) env('TOMTOM_CACHE_DAYS', 90),
         // Rounding for the shared location cache (3 dp ≈ 110 m).
         'coord_precision'   => (int) env('TOMTOM_COORD_PRECISION', 3),
-        // Request rate the queued jobs are held to.
+        // Caps every TomTom call per second (Places and Traffic each), from pages, runs and queue.
         'requests_per_second' => (int) env('TOMTOM_REQUESTS_PER_SECOND', 4),
 
         // ---- Traffic Flow (refresh:hoarding-traffic → hoarding_traffic_data) ----

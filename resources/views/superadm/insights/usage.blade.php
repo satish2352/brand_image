@@ -321,7 +321,7 @@
                                     ['geoapify_enabled', 'Geoapify Places', 'Off: no Geoapify requests; saved places are shown.'],
                                     ['tomtom_enabled', 'TomTom Places', 'Off: no TomTom place requests.'],
                                     ['tomtom_traffic_enabled', 'TomTom Traffic', 'Off: no traffic requests; saved traffic is shown.'],
-                                    ['places_auto', 'Hourly places run', 'Fetches places for due hoardings every hour.'],
+                                    ['places_auto', 'Daily places run', 'Fetches places for due hoardings once a day.'],
                                     ['traffic_auto', 'Hourly traffic run', 'Fetches traffic for due hoardings every hour.'],
                                     ['fetch_on_view', 'Fetch when a page is opened', 'A hoarding with no places yet is fetched when someone opens it.'],
                                     ['spread_evenly', 'Spread evenly over the cycle', 'Hourly runs fetch about hoardings ÷ refresh days each day, not everything at once.'],
@@ -338,7 +338,8 @@
                                 @foreach (['places' => 'Places run', 'traffic' => 'Traffic run'] as $rk => $rl)
                                     <div class="am-limit" style="grid-template-columns:1fr 170px"><label for="run_{{ $rk }}" style="margin:0;font-size:13px;color:#111827">{{ $rl }}</label>
                                         <select id="run_{{ $rk }}" name="run_{{ $rk }}_every" class="form-control">
-                                            @foreach (\App\Support\ApiControl::RUN_EVERY as $ek => [$el])<option value="{{ $ek }}" @selected($settings['run_' . $rk . '_every'] === $ek)>{{ $el }}</option>@endforeach
+                                            {{-- Places: once a day only. Traffic: any of the choices. --}}
+                                            @foreach ($rk === 'places' ? ['daily' => \App\Support\ApiControl::RUN_EVERY['daily']] : \App\Support\ApiControl::RUN_EVERY as $ek => [$el])<option value="{{ $ek }}" @selected($settings['run_' . $rk . '_every'] === $ek)>{{ $el }}</option>@endforeach
                                         </select></div>
                                 @endforeach
                                 <div style="padding:8px 0">
@@ -438,6 +439,49 @@
         <div class="am-card">
             <div class="am-head">Requests, last 14 days <span style="font-weight:400;font-size:13px">Billed requests (Geoapify: credits)</span></div>
             <div class="am-body"><div style="height:260px"><canvas id="amChart" aria-label="Requests per day for each service" role="img"></canvas></div></div>
+        </div>
+
+        {{-- ================= AUTOMATIC RUN LOG (cron) ================= --}}
+        @php
+            $runBadge = ['success' => ['#DCFCE7', '#166534', 'Success'], 'stopped' => ['#FEF3C7', '#92400E', 'Stopped early'],
+                         'failed' => ['#FEE2E2', '#991B1B', 'Failed'], 'running' => ['#DBEAFE', '#1E40AF', 'Running']];
+            $runTime = fn ($ms) => $ms === null ? '—' : ($ms < 1000 ? $ms . ' ms' : ($ms < 60000 ? round($ms / 1000, 1) . ' s' : floor($ms / 60000) . ' min ' . round(($ms % 60000) / 1000) . ' s'));
+        @endphp
+        <div class="am-card" id="amRuns" style="scroll-margin-top:110px">
+            <div class="am-head">Automatic run log
+                <span style="font-weight:400;font-size:13px">Every cron run, newest first. Failed or stopped runs alert the admin bell and email {{ config('mail.admin_email') ?: '(ADMIN_EMAIL not set)' }}, at most every {{ \App\Support\CronLog::ALERT_EVERY_HOURS }} hours per run type.</span></div>
+            <div class="am-body" style="padding:0">
+                @if ($cronRuns->isEmpty())
+                    <div style="padding:16px 20px" class="am-muted">No automatic runs recorded yet. They appear here after the server cron runs <code>php artisan schedule:run</code>.</div>
+                @else
+                    <div class="table-responsive"><table class="table mb-0" style="font-size:13px">
+                        <thead><tr><th>Run</th><th>Started</th><th>Took</th><th>Status</th><th>Result</th><th>Email alert</th></tr></thead>
+                        <tbody>
+                        @foreach ($cronRuns as $run)
+                            @php [$bg, $fg, $txt] = $runBadge[$run->status] ?? ['#F1F5F9', '#334155', ucfirst($run->status)]; @endphp
+                            <tr>
+                                <td style="white-space:nowrap">{{ $run->label() }}</td>
+                                <td style="white-space:nowrap">{{ $run->started_at?->format('d M Y, h:i A') }}</td>
+                                <td style="white-space:nowrap">{{ $runTime($run->duration_ms) }}</td>
+                                <td><span style="background:{{ $bg }};color:{{ $fg }};padding:2px 8px;border-radius:10px;font-weight:600;white-space:nowrap">{{ $txt }}</span></td>
+                                <td style="max-width:460px">
+                                    {{ \Illuminate\Support\Str::limit($run->summary(), 140) ?: '—' }}
+                                    @if ($run->output)
+                                        <details><summary style="cursor:pointer;color:#00929c">Full output</summary>
+                                            <pre style="white-space:pre-wrap;font-size:12px;max-height:260px;overflow:auto;background:#F8FAFC;padding:8px;border-radius:6px;margin:6px 0 0">{{ $run->output }}</pre></details>
+                                    @endif
+                                </td>
+                                <td style="white-space:nowrap">
+                                    @if ($run->alerted_at) Sent {{ $run->alerted_at->format('h:i A') }}
+                                    @elseif ($run->alert_error) <span title="{{ $run->alert_error }}" style="color:#991B1B">Not sent</span>
+                                    @else — @endif
+                                </td>
+                            </tr>
+                        @endforeach
+                        </tbody>
+                    </table></div>
+                @endif
+            </div>
         </div>
 
         {{-- ================= REQUEST LOG ================= --}}

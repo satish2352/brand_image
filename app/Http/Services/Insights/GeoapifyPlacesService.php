@@ -116,7 +116,8 @@ class GeoapifyPlacesService implements PlacesProvider
         ];
 
         try {
-            $response = Http::timeout((int) config('services.geoapify.timeout', 15))
+            // Rate-limited per second across every page and run; network errors and 5xx retried (OutboundRateLimit).
+            $response = \App\Support\OutboundRateLimit::send('geoapify', (int) config('services.geoapify.requests_per_second', 4), fn () => Http::timeout((int) config('services.geoapify.timeout', 15))
                 ->acceptJson()
                 ->get($this->url('/v2/places'), [
                     'categories' => $this->categories(),
@@ -125,7 +126,7 @@ class GeoapifyPlacesService implements PlacesProvider
                     'limit'      => $this->limit(),
                     'lang'       => config('services.geoapify.lang', 'en'),
                     'apiKey'     => config('services.geoapify.key'),
-                ]);
+                ]));
 
             $result['http_status'] = $response->status();
             $json = $response->json();

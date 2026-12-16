@@ -110,7 +110,8 @@ class TomTomPlacesService implements PlacesProvider
         ];
 
         try {
-            $response = Http::timeout((int) config('services.tomtom.timeout', 15))
+            // Rate-limited per second across every page and run; network errors and 5xx retried (OutboundRateLimit).
+            $response = \App\Support\OutboundRateLimit::send('tomtom-places', (int) config('services.tomtom.requests_per_second', 4), fn () => Http::timeout((int) config('services.tomtom.timeout', 15))
                 ->acceptJson()
                 ->get($this->url('/search/2/nearbySearch/.json'), array_filter([
                     'lat'         => $lat,
@@ -120,7 +121,7 @@ class TomTomPlacesService implements PlacesProvider
                     'categorySet' => $this->categorySet() ?: null,
                     'language'    => config('services.tomtom.language', 'en-GB'),
                     'key'         => config('services.tomtom.key'),
-                ], fn($v) => $v !== null));
+                ], fn($v) => $v !== null)));
 
             $result['http_status'] = $response->status();
             $json = $response->json();

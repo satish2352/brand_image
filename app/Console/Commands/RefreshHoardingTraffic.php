@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Http\Services\Insights\HoardingTrafficService;
 use App\Models\HoardingTrafficData;
 use Illuminate\Console\Command;
+use App\Support\CronLog;
 use Throwable;
 
 /**
@@ -30,7 +31,30 @@ class RefreshHoardingTraffic extends Command
 
     protected $description = 'Fetch TomTom Traffic Flow for hoardings due a refresh (initial load + every 15 days)';
 
+    /** Stop the run after this many TomTom errors in a row (5xx / network), to save the free limit. */
+    public const MAX_FAILS_IN_A_ROW = 5;
+
+    /** Set by SIGTERM / SIGINT: finish the current hoarding, then stop cleanly. */
+    private bool $shutdown = false;
+
     public function handle(HoardingTrafficService $traffic): int
+    {
+        if (defined('SIGTERM')) {
+            $this->trap([SIGTERM, SIGINT], fn () => $this->shutdown = true);
+        }
+
+        try {
+            return $this->run_($traffic);
+        } catch (Throwable $e) {
+            // Fail cleanly: the run log records it and Brand Adda is alerted.
+            report($e);
+            $this->error('Traffic run failed: ' . $e->getMessage());
+
+            return self::FAILURE;
+        }
+    }
+
+    private function run_(HoardingTrafficService $traffic): int
     {
         if (!$traffic->isConfigured()) {
             $this->warn('TomTom API key is not configured (TOMTOM_API_KEY); nothing fetched.');
@@ -61,12 +85,17 @@ class RefreshHoardingTraffic extends Command
         }
 
         $delayUs = $traffic->requestDelayMs() * 1000;
-        $done = $ok = $failed = 0;
+        $done = $ok = $failed = $inARow = 0;
         $stopped = false;
 
-        $traffic->dueQuery()->chunkById($traffic->batchSize(), function ($rows) use ($traffic, $take, $delayUs, &$done, &$ok, &$failed, &$stopped) {
+        $traffic->dueQuery()->chunkById($traffic->batchSize(), function ($rows) use ($traffic, $take, $delayUs, &$done, &$ok, &$failed, &$stopped, &$inARow) {
             foreach ($rows as $row) {
                 if ($done >= $take) {
+                    return false;
+                }
+                if ($this->shutdown) {
+                    $this->warn(CronLog::STOPPED_MARK . ' Shutdown requested; stopped cleanly. The rest is fetched on the next run.');
+                    $stopped = true;
                     return false;
                 }
                 if ($done > 0 && $delayUs > 0) {
@@ -94,12 +123,22 @@ class RefreshHoardingTraffic extends Command
                 $done++;
                 $r['status'] === HoardingTrafficData::SUCCESS ? $ok++ : $failed++;
 
+                // TomTom down (5xx or no answer, already retried): stop instead of
+                // spending the rest of today's free requests on errors.
+                $inARow = $r['status'] === HoardingTrafficData::SUCCESS
+                    || ($r['http_status'] !== null && $r['http_status'] < 500) ? 0 : $inARow + 1;
+                if ($inARow >= self::MAX_FAILS_IN_A_ROW) {
+                    $this->warn(CronLog::STOPPED_MARK . ' TomTom failed ' . $inARow . ' times in a row (' . ($r['message'] ?? 'error') . '); stopping this run to save today\'s free requests.');
+                    $stopped = true;
+                    return false;
+                }
+
                 if ($this->output->isVerbose()) {
                     $this->line("  #{$row->id}: {$r['status']}" . ($r['status'] !== HoardingTrafficData::SUCCESS ? " — {$r['message']}" : ''));
                 }
 
                 if ($r['http_status'] === 429) {
-                    $this->warn('TomTom returned 429 (quota or rate limit); stopping this run.');
+                    $this->warn(CronLog::STOPPED_MARK . ' TomTom returned 429 (quota or rate limit); stopping this run.');
                     $stopped = true;
                     return false;
                 }

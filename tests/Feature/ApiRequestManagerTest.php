@@ -325,12 +325,14 @@ class ApiRequestManagerTest extends TestCase
 
     public function test_run_times_are_set_from_super_admin(): void
     {
-        // Saved from the page: places every 3 hours, traffic once a day, nights only (10 PM → 6 AM).
+        // Saved from the page: traffic every 3 hours, nights only (10 PM → 6 AM). Places always run once a day,
+        // even if another choice is sent.
         $this->asAdmin()->post(route('media.insights.usage.save'), $this->defaults([
-            'run_places_every' => 'every3', 'run_traffic_every' => 'daily', 'run_from_hour' => 22, 'run_to_hour' => 6,
+            'run_places_every' => 'every3', 'run_traffic_every' => 'every3', 'run_from_hour' => 22, 'run_to_hour' => 6,
         ]))->assertRedirect();
-        $this->assertSame('0 */3 * * *', ApiControl::runCron('places'));
-        $this->assertSame('0 22 * * *', ApiControl::runCron('traffic'));    // once a day, at the start of the window
+        $this->assertSame('daily', ApiControl::settings()['run_places_every']);
+        $this->assertSame('0 22 * * *', ApiControl::runCron('places'));     // once a day, at the start of the window
+        $this->assertSame('0 */3 * * *', ApiControl::runCron('traffic'));
 
         $at = fn (int $h) => now()->setTime($h, 0);
         $this->assertTrue(ApiControl::inRunWindow($at(23)));
@@ -338,10 +340,15 @@ class ApiRequestManagerTest extends TestCase
         $this->assertFalse(ApiControl::inRunWindow($at(12)));
 
         // Today's share is split over the runs still to come today, this one included.
-        ApiControl::save($this->defaults(['run_places_every' => 'hourly', 'run_from_hour' => 0, 'run_to_hour' => 24]));
-        $this->assertSame(100, ApiControl::runShare('places', 400, $at(20)));   // 20, 21, 22, 23 → 4 runs
-        $this->assertSame(400, ApiControl::runShare('places', 400, $at(23)));   // last run of the day takes the rest
-        $this->assertSame('0 * * * *', ApiControl::runCron('places'));
+        ApiControl::save($this->defaults(['run_traffic_every' => 'hourly', 'run_from_hour' => 0, 'run_to_hour' => 24]));
+        $this->assertSame(100, ApiControl::runShare('traffic', 400, $at(20)));  // 20, 21, 22, 23 → 4 runs
+        $this->assertSame(400, ApiControl::runShare('traffic', 400, $at(23)));  // last run of the day takes the rest
+        $this->assertSame('0 * * * *', ApiControl::runCron('traffic'));
+        $this->assertSame('0 0 * * *', ApiControl::runCron('places'));       // places: once a day, at midnight here
+        $this->assertSame(400, ApiControl::runShare('places', 400, $at(0)));   // the one daily run takes it all
+
+        // The page offers only "Once a day" for the places run.
+        $this->asAdmin()->get(route('media.insights.usage'))->assertOk()->assertSee('Daily places run');
     }
 
     public function test_page_shows_whether_the_server_scheduler_runs(): void
@@ -365,5 +372,88 @@ class ApiRequestManagerTest extends TestCase
         DB::table('hoarding_traffic_data')->where('media_id', $this->media->id)
             ->update(['traffic_updated_at' => now()->subDays(10), 'next_refresh_at' => now()->addDays(5)]);
         $this->assertTrue($traffic->dueQuery()->where('m.id', $this->media->id)->exists());
+    }
+
+    public function test_failed_request_is_retried_then_succeeds(): void
+    {
+        // Max 1 retry, shortest wait: one HTTP 500, then the real answer.
+        config(['services.insights.retry_times' => 1, 'services.insights.retry_sleep_ms' => 1]);
+        Http::fakeSequence()
+            ->push(['error' => 'down'], 500)
+            ->push(['flowSegmentData' => ['frc' => 'FRC2', 'currentSpeed' => 30, 'freeFlowSpeed' => 50,
+                'currentTravelTime' => 120, 'freeFlowTravelTime' => 72, 'confidence' => 0.9, 'roadClosure' => false]], 200);
+
+        $r = app(HoardingTrafficService::class)->fetchAndStore($this->media->id, 'admin', 1);
+
+        $this->assertSame('success', $r['status'], $r['message'] ?? '');
+        Http::assertSentCount(2);
+        // The wait is kept between 200 ms and 10 s, and doubles each time.
+        $this->assertSame([1, 200], \App\Support\OutboundRateLimit::retryPolicy());
+        $this->assertSame(400, \App\Support\OutboundRateLimit::backoffMs(200, 1));
+        $this->assertSame(10000, \App\Support\OutboundRateLimit::backoffMs(8000, 3));
+    }
+
+    public function test_bad_key_is_not_retried(): void
+    {
+        config(['services.insights.retry_times' => 3, 'services.insights.retry_sleep_ms' => 1]);
+        Http::fake(['*' => Http::response(['error' => 'forbidden'], 403)]);
+
+        app(HoardingTrafficService::class)->fetchAndStore($this->media->id, 'admin', 1);
+
+        Http::assertSentCount(1);
+    }
+
+    public function test_traffic_run_stops_after_repeated_tomtom_errors(): void
+    {
+        config(['services.insights.retry_times' => 0]);
+        Http::fake(['*' => Http::response(['error' => 'server error'], 500)]);
+
+        \Illuminate\Support\Facades\Artisan::call('refresh:hoarding-traffic', ['--limit' => 20]);
+        $out = \Illuminate\Support\Facades\Artisan::output();
+
+        $this->assertStringContainsString(\App\Support\CronLog::STOPPED_MARK, $out);
+        Http::assertSentCount(\App\Console\Commands\RefreshHoardingTraffic::MAX_FAILS_IN_A_ROW);
+    }
+
+    public function test_cron_runs_are_logged_and_failures_alerted(): void
+    {
+        \Illuminate\Support\Facades\Mail::fake();
+        \Illuminate\Support\Facades\Cache::forget('cron-log-ready');
+        \Illuminate\Support\Facades\Cache::forget('cron-alert:traffic:failed');
+        config(['mail.admin_email' => 'alerts@example.test']);
+        $log = \App\Models\ScheduledRunLog::class;
+
+        // A good run.
+        \App\Support\CronLog::start('traffic', 'refresh:hoarding-traffic');
+        \App\Support\CronLog::finish('traffic', true, "TomTom traffic: 0/2000 used\nDone: 3 updated, 0 failed.");
+        $ok = $log::where('task', 'traffic')->latest('id')->first();
+        $this->assertSame('success', $ok->status);
+        $this->assertSame('Done: 3 updated, 0 failed.', $ok->summary());
+        $this->assertNull($ok->alerted_at);
+
+        // A failed run: logged, admin bell + email.
+        \App\Support\CronLog::start('traffic', 'refresh:hoarding-traffic');
+        \App\Support\CronLog::finish('traffic', false, 'Traffic run failed: database went away');
+        $bad = $log::where('task', 'traffic')->latest('id')->first();
+        $this->assertSame('failed', $bad->status);
+        $this->assertNotNull($bad->alerted_at);
+        $this->assertSame(1, DB::table('panel_notifications')->where('type', 'cron_failed')->where('created_at', '>=', now()->subMinute())->count());
+
+        // A run that never finished (crash) is closed as failed when the next one starts;
+        // the alert is not repeated within 6 hours.
+        \App\Support\CronLog::start('traffic', 'refresh:hoarding-traffic');
+        $crashed = $log::where('task', 'traffic')->latest('id')->first();
+        \App\Support\CronLog::start('traffic', 'refresh:hoarding-traffic');
+        $this->assertSame('failed', $crashed->fresh()->status);
+        $this->assertStringContainsString('Stopped without finishing', $crashed->fresh()->output);
+        $this->assertSame(1, DB::table('panel_notifications')->where('type', 'cron_failed')->where('created_at', '>=', now()->subMinute())->count());
+
+        // "[stopped]" in the output = stopped early.
+        \App\Support\CronLog::finish('traffic', true, \App\Support\CronLog::STOPPED_MARK . ' TomTom failed 5 times in a row');
+        $this->assertSame('stopped', $log::where('task', 'traffic')->latest('id')->first()->status);
+
+        // Shown to Super Admin.
+        $this->asAdmin()->get(route('media.insights.usage'))->assertOk()
+            ->assertSee('Automatic run log')->assertSee('Traffic run')->assertSee('Stopped early');
     }
 }

@@ -95,7 +95,8 @@ class ApiControl
             'auto_min_days'        => self::int('api_auto_min_days', self::AUTO_MIN_DAYS, 1),
             // Automatic run times: how often, and the hours they may run in (0–24 = any time;
             // e.g. 22 → 6 = nights only).
-            'run_places_every'     => array_key_exists($e = (string) Setting::get('api_run_places_every', 'hourly'), self::RUN_EVERY) ? $e : 'hourly',
+            // The places run is fixed at once a day (at the start of the run window); only traffic can run more often.
+            'run_places_every'     => 'daily',
             'run_traffic_every'    => array_key_exists($e = (string) Setting::get('api_run_traffic_every', 'hourly'), self::RUN_EVERY) ? $e : 'hourly',
             'run_from_hour'        => min(23, self::int('api_run_from_hour', 0)),
             'run_to_hour'          => min(24, self::int('api_run_to_hour', 24)),
@@ -221,7 +222,7 @@ class ApiControl
         try {
             $s = self::settings();
         } catch (Throwable) {
-            $s = ['run_places_every' => 'hourly', 'run_traffic_every' => 'hourly', 'run_from_hour' => 0, 'run_to_hour' => 24];
+            $s = ['run_places_every' => 'daily', 'run_traffic_every' => 'hourly', 'run_from_hour' => 0, 'run_to_hour' => 24];
         }
 
         return $s;

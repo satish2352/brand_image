@@ -99,7 +99,13 @@ class InsightsUsageController extends Controller
         $codes = DB::table('media_management')->whereIn('id', $logs->pluck('media_id')->filter()->unique())
             ->pluck(DB::raw('COALESCE(NULLIF(hoarding_code, ""), media_code)'), 'id');
 
+        // Automatic (cron) runs: the last 25, newest first. Empty before the migration.
+        $cronRuns = \Illuminate\Support\Facades\Schema::hasTable('scheduled_run_logs')
+            ? \App\Models\ScheduledRunLog::orderByDesc('started_at')->limit(25)->get()
+            : collect();
+
         return view('superadm.insights.usage', [
+            'cronRuns' => $cronRuns,
             'settings' => $settings,
             'cards'    => $cards,
             'shared'   => ApiControl::tomTomShared(),
@@ -156,7 +162,7 @@ class InsightsUsageController extends Controller
             'auto_min_days' => 'refresh at most every',
         ]);
         $data['auto_min_days'] = (int) ($data['auto_min_days'] ?? ApiControl::AUTO_MIN_DAYS);
-        $data['run_places_every'] = $data['run_places_every'] ?? 'hourly';
+        $data['run_places_every'] = 'daily'; // the places run is always once a day
         $data['run_traffic_every'] = $data['run_traffic_every'] ?? 'hourly';
         $data['run_from_hour'] = (int) ($data['run_from_hour'] ?? 0);
         $data['run_to_hour'] = (int) ($data['run_to_hour'] ?? 24);

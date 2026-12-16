@@ -77,14 +77,15 @@ class TomTomTrafficService
         }
 
         try {
-            $response = Http::timeout((int) config('services.tomtom.timeout', 15))
+            // Rate-limited per second across every page and run; network errors and 5xx retried (OutboundRateLimit).
+            $response = \App\Support\OutboundRateLimit::send('tomtom-traffic', (int) config('services.tomtom.requests_per_second', 4), fn () => Http::timeout((int) config('services.tomtom.timeout', 15))
                 ->acceptJson()
                 ->get($this->url(self::PATH), [
                     'point'  => $latitude . ',' . $longitude,
                     'unit'   => 'KMPH',
                     'openLr' => 'false',
                     'key'    => config('services.tomtom.api_key'),
-                ]);
+                ]));
 
             $result['http_status'] = $response->status();
             $json = $response->body() !== '' ? $response->json() : null;
