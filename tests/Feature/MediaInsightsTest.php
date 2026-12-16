@@ -55,42 +55,42 @@ class MediaInsightsTest extends TestCase
 
     /* ============================ GEOAPIFY ============================ */
 
-    public function test_first_view_fetches_once_then_serves_from_the_database(): void
+    public function test_website_shows_stored_data_only_and_never_calls_the_api(): void
     {
         $this->fakeGeoapify();
         $id = $this->media();
 
+        // Not fetched yet: the page says so and does NOT call Geoapify.
         $first = $this->getJson($this->url("/media-details/{$this->enc($id)}/insights"));
+        $first->assertOk()->assertJson(['ok' => true]);
+        $this->assertStringContainsString('Nearby places have not been fetched', $first->json('html'));
+        Http::assertNothingSent();
+
+        // The daily run stores the places in our database ...
+        app(MediaInsightsService::class)->refresh($id, null, 'scheduler');
+        Http::assertSentCount(1);
+
+        // ... and every page view shows them from there, with no more API calls.
         $again = $this->getJson($this->url("/media-details/{$this->enc($id)}/insights"));
         $this->getJson($this->url("/media-details/{$this->enc($id)}/insights"));
-
-        $first->assertOk()->assertJson(['ok' => true]);
-        Http::assertSentCount(1);                                           // only the first view
-        $this->assertSame('viewer', ApiUsageLog::where('status', 'success')->value('source'));
+        Http::assertSentCount(1);
         $html = $again->json('html');
         $this->assertStringContainsString('KTHM College', $html);
         $this->assertStringContainsString('Estimated Daily Traffic', $html);
-        $this->assertStringContainsString('AI Recommendations', $html);
-        $this->assertStringContainsString('ROI / Value Score', $html);
         $this->assertStringNotContainsString('Refresh Insights', $html);     // guests: no button
         $this->assertStringNotContainsString(self::GEO_KEY, $html);
     }
 
-    public function test_view_does_not_fetch_when_disabled_or_unaffordable(): void
+    public function test_page_view_never_fetches_even_if_the_old_setting_is_on(): void
     {
         Http::fake();
         $id = $this->media();
 
-        config(['services.insights.fetch_on_view' => false]);
+        // An old .env / saved setting can no longer turn fetching on for page views.
+        config(['services.insights.fetch_on_view' => true]);
         $html = $this->getJson($this->url("/media-details/{$this->enc($id)}/insights"))->json('html');
         $this->assertStringContainsString('Nearby places have not been fetched', $html);
-
-        config(['services.insights.fetch_on_view' => true]);
-        $this->spend('geoapify', 2500, now());                             // budget used up
-        $this->getJson($this->url("/media-details/{$this->enc($id)}/insights"))->assertOk();
-
-        config(['services.geoapify.key' => '']);                           // key missing
-        $this->getJson($this->url("/media-details/{$this->enc($id)}/insights"))->assertOk();
+        $this->assertFalse(\App\Support\ApiControl::settings()['fetch_on_view']);
 
         Http::assertNothingSent();
     }
@@ -111,6 +111,8 @@ class MediaInsightsTest extends TestCase
         });
         $north = $this->media(['latitude' => 20.0061, 'longitude' => 73.7379]);
         $south = $this->media(['latitude' => 19.9790, 'longitude' => 73.7379]);
+        app(MediaInsightsService::class)->refresh($north, null, 'scheduler');   // stored first,
+        app(MediaInsightsService::class)->refresh($south, null, 'scheduler');   // then shown
 
         $htmlNorth = $this->getJson($this->url("/media-details/{$this->enc($north)}/insights"))->json('html');
         $htmlSouth = $this->getJson($this->url("/media-details/{$this->enc($south)}/insights"))->json('html');

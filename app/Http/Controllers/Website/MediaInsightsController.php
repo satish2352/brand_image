@@ -16,9 +16,10 @@ use Throwable;
  * Media Location Insights on the media details page.
  *
  * show()     GET — the insights panel as HTML, loaded by the page with AJAX
- *            (so the page shows a loading state). On the FIRST view of a
- *            hoarding with no nearby places yet it fetches them once, within
- *            the credit budget; every other view reads MySQL only.
+ *            (so the page shows a loading state). Reads OUR DATABASE ONLY:
+ *            the website never calls Geoapify or TomTom. Places and traffic
+ *            are fetched by the daily runs, Run now or an admin's Refresh
+ *            Insights, stored in MySQL, and shown from there.
  * refresh()  POST — admin only (site admin mode or the admin panel, the same
  *            check shared links use), CSRF-protected, throttled on the route.
  *            May spend API credits, within the budget.
@@ -37,21 +38,8 @@ class MediaInsightsController extends Controller
             return response()->json(['ok' => false, 'message' => 'Invalid media.'], 404);
         }
 
-        // First view of a hoarding that has no nearby places yet (or has moved /
-        // expired): fetch them once for THIS hoarding's coordinates. Every later
-        // view is served from the database. Skipped when the key is missing,
-        // the provider is paused or today's credit budget is used up; a
-        // hoarding that keeps failing is left for a day (see isDue).
-        if (config('services.insights.fetch_on_view', true)) {
-            try {
-                if ($this->insights->canAffordRequest() && $this->insights->isDue($id)) {
-                    $this->insights->refresh($id, null, 'viewer');
-                }
-            } catch (Throwable $e) {
-                Log::warning('Fetch-on-view failed', ['media_id' => $id, 'message' => $e->getMessage()]);
-            }
-        }
-
+        // No provider call here: a hoarding not fetched yet shows "Not Available"
+        // until the next daily run (or Run now / Refresh Insights) stores its data.
         try {
             $data = $this->insights->forDisplay($id);
         } catch (Throwable $e) {

@@ -56,9 +56,9 @@ return [
        Which API supplies nearby places: geoapify (default), tomtom or serpapi. */
     'insights' => [
         'places_provider' => env('INSIGHTS_PLACES_PROVIDER', 'geoapify'),
-        // Fetch nearby places the first time a hoarding's insights are viewed
-        // (then served from the database). Still limited by the credit budget.
-        'fetch_on_view' => (bool) env('INSIGHTS_FETCH_ON_VIEW', true),
+        // Always off: website pages show stored data only and never call
+        // Geoapify / TomTom. Data comes from the daily runs, Run now and Refresh.
+        'fetch_on_view' => false,
         // api_usage_logs rows older than this are pruned daily (min 35).
         'log_retention_days' => (int) env('INSIGHTS_LOG_RETENTION_DAYS', 180),
         // Geoapify / TomTom: a network error or HTTP 5xx is retried this many more
