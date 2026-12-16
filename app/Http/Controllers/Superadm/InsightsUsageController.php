@@ -221,7 +221,7 @@ class InsightsUsageController extends Controller
         }
         set_time_limit(120);
 
-        $ids = $this->traffic->dueQuery()->orderBy('m.id')->limit(min($n, $this->traffic->remainingToday()))->pluck('m.id');
+        $ids = $this->traffic->dueQuery()->orderByDesc('m.id')->limit(min($n, $this->traffic->remainingToday()))->pluck('m.id');
         if ($ids->isEmpty()) {
             return back()->with('success', $this->traffic->remainingToday() <= 0 ? 'Today\'s limit is reached; nothing was sent.' : 'No hoarding is due for traffic.');
         }

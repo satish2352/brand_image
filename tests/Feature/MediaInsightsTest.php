@@ -326,6 +326,27 @@ class MediaInsightsTest extends TestCase
 
     /* ============================ REFRESH RULES ============================ */
 
+    public function test_latest_hoardings_are_fetched_first(): void
+    {
+        $this->fakeGeoapify();
+        $svc = app(MediaInsightsService::class);
+        $old = $this->media();
+        $mid = $this->media(['latitude' => 19.99, 'longitude' => 73.77]);
+        $new = $this->media(['latitude' => 19.95, 'longitude' => 73.80]);
+
+        // Never fetched: latest first, then older.
+        $this->assertSame([$new, $mid, $old], $svc->dueForRefresh(100));
+        $this->assertSame([$new], $svc->dueForRefresh(1));
+
+        // Never-fetched still come before expired ones; expired are latest first too.
+        foreach ([$old, $mid, $new] as $id) {
+            $svc->refresh($id);
+        }
+        MediaInsight::whereIn('media_id', [$old, $new])->update(['places_expires_at' => now()->subMinute()]);
+        $newest = $this->media(['latitude' => 19.97, 'longitude' => 73.79]);
+        $this->assertSame([$newest, $new, $old], $svc->dueForRefresh(100));
+    }
+
     public function test_moved_or_expired_hoardings_become_due_again(): void
     {
         $this->fakeGeoapify();

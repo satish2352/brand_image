@@ -88,7 +88,7 @@ class RefreshHoardingTraffic extends Command
         $done = $ok = $failed = $inARow = 0;
         $stopped = false;
 
-        $traffic->dueQuery()->chunkById($traffic->batchSize(), function ($rows) use ($traffic, $take, $delayUs, &$done, &$ok, &$failed, &$stopped, &$inARow) {
+        $traffic->dueQuery()->chunkByIdDesc($traffic->batchSize(), function ($rows) use ($traffic, $take, $delayUs, &$done, &$ok, &$failed, &$stopped, &$inARow) {
             foreach ($rows as $row) {
                 if ($done >= $take) {
                     return false;

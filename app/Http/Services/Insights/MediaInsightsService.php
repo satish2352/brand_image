@@ -304,9 +304,9 @@ class MediaInsightsService
     /* ============================ BATCH SELECTION ============================ */
 
     /**
-     * Hoardings due a places refresh, most in need first: never fetched, then
-     * moved (coordinates changed), provider switched or expired — oldest
-     * first. Hoardings that failed MAX_FAILED_ATTEMPTS times wait a day.
+     * Hoardings due a places refresh: never fetched first, then moved
+     * (coordinates changed), provider switched or expired. Within each group
+     * the latest hoardings (highest id) go first, then the older ones. Hoardings that failed MAX_FAILED_ATTEMPTS times wait a day.
      * Uses the indexed media_insights.places_expires_at / media_id columns, so
      * it stays cheap at 10 lakh+ rows.
      *
@@ -316,8 +316,7 @@ class MediaInsightsService
     {
         return $this->dueQuery()
             ->orderByRaw('CASE WHEN mi.places_fetched_at IS NULL THEN 0 ELSE 1 END')
-            ->orderBy('mi.places_fetched_at')
-            ->orderBy('m.id')
+            ->orderByDesc('m.id')
             ->limit($limit)
             ->pluck('m.id')
             ->map(fn($id) => (int) $id)
