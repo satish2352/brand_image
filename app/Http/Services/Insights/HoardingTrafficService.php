@@ -130,7 +130,8 @@ class HoardingTrafficService
             $level = fn ($t) => InsightOverrideService::trafficLevel(
                 $t->current_speed !== null ? (float) $t->current_speed : null,
                 $t->free_flow_speed !== null ? (float) $t->free_flow_speed : null, (bool) $t->road_closure);
-            InsightOverrideService::record($media->id, 'traffic', $level($previous), $level($record), 'auto', 'tomtom_traffic');
+            InsightOverrideService::record($media->id, 'traffic', $level($previous), $level($record), 'auto', 'tomtom_traffic',
+                null, null, '', 'tomtom_traffic', 'tomtom_traffic');
         }
 
         return $this->outcome(

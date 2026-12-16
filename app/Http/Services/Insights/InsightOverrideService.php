@@ -35,6 +35,16 @@ class InsightOverrideService
 
     public const FITS = ['Strong fit', 'Moderate fit', 'Low fit'];
 
+    /** Where a value came from, shown next to it in the history. */
+    public const VALUE_SOURCES = [
+        'geoapify'       => 'Geoapify',
+        'tomtom'         => 'TomTom',
+        'serpapi'        => 'Google Maps',
+        'tomtom_traffic' => 'TomTom Traffic',
+        'calculated'     => 'Calculated',
+        'manual'         => 'Manual',
+    ];
+
     public const SOURCE_LABELS = [
         'geoapify'       => 'Geoapify refresh',
         'tomtom'         => 'TomTom Places refresh',
@@ -114,6 +124,22 @@ class InsightOverrideService
             return [];
         }
 
+        $insight = MediaInsight::where('media_id', $mediaId)->first();
+        // Rows saved before sources were recorded: work them out from the change itself.
+        // The first manual change of a value always replaced the calculated one.
+        $firstManual = MediaInsightHistory::where('media_id', $mediaId)->where('kind', 'manual')
+            ->selectRaw('field, MIN(id) as id')->groupBy('field')->pluck('id', 'field');
+        $guess = function (MediaInsightHistory $h, string $side) use ($insight, $firstManual): ?string {
+            if ($h->kind === 'auto') {
+                return $h->source === 'recalculated' ? self::calculatedSource($h->field, $insight) : $h->source;
+            }
+            $backToCalc = str_contains((string) $h->new_value, '(back to calculated)');
+
+            return $side === 'new'
+                ? ($backToCalc ? self::calculatedSource($h->field, $insight) : 'manual')
+                : ((int) ($firstManual[$h->field] ?? 0) === (int) $h->id ? self::calculatedSource($h->field, $insight) : null);
+        };
+
         return MediaInsightHistory::where('media_id', $mediaId)->orderByDesc('created_at')->orderByDesc('id')
             ->limit($limit)->get()
             ->map(fn (MediaInsightHistory $h) => [
@@ -121,6 +147,8 @@ class InsightOverrideService
                 'field' => self::FIELDS[$h->field] ?? $h->field,
                 'old'   => $h->old_value ?? '—',
                 'new'   => $h->new_value ?? '—',
+                'old_src' => self::VALUE_SOURCES[$h->old_source ?? $guess($h, 'old') ?? ''] ?? null,
+                'new_src' => self::VALUE_SOURCES[$h->new_source ?? $guess($h, 'new') ?? ''] ?? null,
                 'kind'  => $h->kind,
                 'by'    => self::SOURCE_LABELS[$h->source] ?? $h->source,
                 'name'  => $h->changed_by_name,
@@ -160,14 +188,18 @@ class InsightOverrideService
         $o = MediaInsightOverride::firstOrNew(['media_id' => $mediaId]);
         $old = $this->manual($o->exists ? $o : null);
         $calc = $this->calculated($mediaId);
+        $insight = MediaInsight::where('media_id', $mediaId)->first();
 
         foreach (array_keys(self::FIELDS) as $f) {
+            $calcSource = self::calculatedSource($f, $insight);
             // What the website showed before and shows now.
             $before = $old[$f] ?? $calc[$f];
             $after = $new[$f] ?? $calc[$f];
             if (self::text($f, $before) !== self::text($f, $after) || ($old[$f] === null) !== ($new[$f] === null)) {
                 self::record($mediaId, $f, $before, $after, 'manual', $byType, $byId, $byName,
-                    $new[$f] === null ? ' (back to calculated)' : '');
+                    $new[$f] === null ? ' (back to calculated)' : '',
+                    $old[$f] !== null ? 'manual' : $calcSource,
+                    $new[$f] !== null ? 'manual' : $calcSource);
             }
         }
 
@@ -261,7 +293,8 @@ class InsightOverrideService
      * a refresh or a save.
      */
     public static function record(int $mediaId, string $field, mixed $old, mixed $new, string $kind, string $source,
-                                  ?int $byId = null, ?string $byName = null, string $suffix = ''): void
+                                  ?int $byId = null, ?string $byName = null, string $suffix = '',
+                                  ?string $oldSource = null, ?string $newSource = null): void
     {
         try {
             if (!self::ready()) {
@@ -273,7 +306,7 @@ class InsightOverrideService
                 return;
             }
 
-            MediaInsightHistory::create([
+            $row = [
                 'media_id'        => $mediaId,
                 'field'           => $field,
                 'old_value'       => $oldText,
@@ -283,7 +316,11 @@ class InsightOverrideService
                 'changed_by_id'   => $byId,
                 'changed_by_name' => $byName ? mb_substr($byName, 0, 120) : null,
                 'created_at'      => now(),
-            ]);
+            ];
+            if (self::hasSources()) {
+                $row += ['old_source' => $oldSource, 'new_source' => $newSource];
+            }
+            MediaInsightHistory::create($row);
         } catch (Throwable $e) {
             Log::warning("Insight history not saved for media {$mediaId}: " . $e->getMessage());
         }
@@ -302,8 +339,32 @@ class InsightOverrideService
             'recommendations' => [self::recommendationMap($before->recommendations), self::recommendationMap($after->recommendations)],
         ];
         foreach ($pairs as $field => [$old, $new]) {
-            self::record($mediaId, $field, $old, $new, 'auto', $source);
+            self::record($mediaId, $field, $old, $new, 'auto', $source, null, null, '',
+                self::calculatedSource($field, $before), self::calculatedSource($field, $after));
         }
+    }
+
+    /**
+     * Where a calculated value comes from: traffic from TomTom Traffic, the
+     * place-based values from the places provider (Geoapify / TomTom / Google
+     * Maps), visibility from the media's own details.
+     */
+    public static function calculatedSource(string $field, ?MediaInsight $insight): string
+    {
+        return match ($field) {
+            'traffic'    => 'tomtom_traffic',
+            'visibility' => 'calculated',
+            default      => in_array($insight?->places_provider, ['geoapify', 'tomtom', 'serpapi'], true)
+                ? $insight->places_provider : 'calculated',
+        };
+    }
+
+    /** False before the old_source / new_source migration has run. */
+    private static function hasSources(): bool
+    {
+        static $has = null;
+
+        return $has ??= Schema::hasColumn('media_insight_history', 'old_source');
     }
 
     /** Readable value for the history table. */

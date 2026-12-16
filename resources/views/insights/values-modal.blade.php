@@ -18,6 +18,17 @@
     .iv-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid #E2E8F0; }
     .iv-head h3 { margin: 0; font-size: 18px; font-weight: 700; }
     .iv-head small { color: #475569; font-weight: 400; display: block; margin-top: 2px; }
+    .iv-acts { display: flex; gap: 8px; align-items: center; }
+    .iv-how { border: 1px solid #FDBA74; background: #FFF7ED; color: #C2410C; height: 34px; padding: 0 12px; border-radius: 8px; font-weight: 600; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .iv-how:hover, .iv-how[aria-expanded="true"] { background: #FFEDD5; }
+    .iv-how i { font-size: 15px; }
+    .iv-steps { display: none; background: #FFFBF5; border: 1px solid #FED7AA; border-radius: 10px; padding: 12px 16px; margin-bottom: 14px; color: #1E293B; font-size: 13px; line-height: 1.55; }
+    .iv-steps.on { display: block; }
+    .iv-steps h5 { font-size: 14px; font-weight: 700; margin: 10px 0 4px; color: #9A3412; }
+    .iv-steps h5:first-child { margin-top: 0; }
+    .iv-steps ol { margin: 0; padding-left: 20px; }
+    .iv-steps li { margin: 2px 0; }
+    .iv-steps .iv-note { color: #475569; margin-top: 10px; }
     .iv-x { border: 0; background: #F1F5F9; width: 34px; height: 34px; border-radius: 8px; font-size: 20px; cursor: pointer; }
     .iv-body { padding: 16px 20px; }
     .iv-help { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 10px 12px; color: #334155; margin-bottom: 14px; }
@@ -40,20 +51,70 @@
     .iv-kind { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 10px; white-space: nowrap; }
     .iv-kind.auto { background: #DBEAFE; color: #1E40AF; } .iv-kind.manual { background: #FFEDD5; color: #9A3412; }
     .iv-old { color: #64748B; text-decoration: line-through; }
+    .iv-src { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 10px; margin-left: 6px; text-decoration: none; vertical-align: 1px; }
+    .iv-src.api { background: #DBEAFE; color: #1E40AF; } .iv-src.man { background: #FFEDD5; color: #9A3412; } .iv-src.calc { background: #F1F5F9; color: #334155; }
+    .iv-pn { font-size: 11px; color: #64748B; text-transform: uppercase; letter-spacing: .03em; margin-right: 4px; }
 </style>
 
 <div class="iv-back" id="ivModal" role="dialog" aria-modal="true" aria-labelledby="ivTitle">
     <div class="iv-box">
         <div class="iv-head">
             <h3 id="ivTitle">AI Insights<small id="ivSub"></small></h3>
-            <button type="button" class="iv-x" data-iv-close aria-label="Close">&times;</button>
+            <div class="iv-acts">
+                <button type="button" class="iv-how" id="ivHow" aria-expanded="false" aria-controls="ivSteps"
+                    title="How each value is calculated"><i class="fa-solid fa-circle-info"></i> How values are calculated</button>
+                <button type="button" class="iv-x" data-iv-close aria-label="Close">&times;</button>
+            </div>
         </div>
         <form id="ivForm" autocomplete="off">
-            <div class="iv-body" id="ivBody"><div class="iv-help">Loading…</div></div>
+            <div class="iv-body">
+                <div class="iv-steps" id="ivSteps">
+                    <h5>Estimated Daily Traffic: from TomTom Traffic</h5>
+                    <ol>
+                        <li>Once a day, TomTom gives the current road speed and the free-flow (empty road) speed at the hoarding's location.</li>
+                        <li>Current speed ÷ free-flow speed: 85% or more = <b>Free-flowing</b>, 65–84% = <b>Moderate</b>, 40–64% = <b>Heavy</b>, below 40% = <b>Very heavy traffic</b>. A closed road shows <b>Road closed</b>.</li>
+                    </ol>
+                    <h5>Visibility Score (out of 10): from the media's own details</h5>
+                    <ol>
+                        <li>Size (width × height): 600 sq ft or more = 4, 300+ = 3, 100+ = 2, smaller = 1.</li>
+                        <li>Illumination: lit = 2, non-lit or not recorded = 0.</li>
+                        <li>Road exposure: highway = 3, urban = 2, rural = 1, not recorded = 0.</li>
+                        <li>Facing recorded = 1.</li>
+                        <li>Add the points (1 to 10).</li>
+                    </ol>
+                    <h5>Premium Location Rating (out of 10): from nearby places (Geoapify / TomTom)</h5>
+                    <ol>
+                        <li>How many places are within 1 km: up to 3 points.</li>
+                        <li>How many different kinds of place: up to 2 points.</li>
+                        <li>Premium places nearby (malls, hotels, showrooms, banks, IT parks…): up to 2 points.</li>
+                        <li>When the source gives ratings and reviews: up to 3 and 2 more points.</li>
+                        <li>Points earned ÷ points possible × 10. Needs at least 3 nearby places.</li>
+                    </ol>
+                    <h5>Audience Type: from nearby places</h5>
+                    <ol>
+                        <li>Each nearby place is sorted by its kind: schools and colleges → <b>Students</b>; offices, banks, IT parks → <b>Corporate</b>; malls, markets, parks, hospitals, temples → <b>Family</b>; hotels, showrooms, jewellers → <b>Premium</b>.</li>
+                        <li>The share is each group's count ÷ all matched places, as a %.</li>
+                    </ol>
+                    <h5>AI-Based Recommendations: from the values above</h5>
+                    <ol>
+                        <li>Each sector adds weighted points (0–100) from the audience shares, how busy the area is, road exposure and highway location.
+                            For example, FMCG = Family 40% + Students 30% + busy surroundings 30%.</li>
+                        <li>60 or more = <b>Strong fit</b>, 35–59 = <b>Moderate fit</b>, below 35 = <b>Low fit</b>.</li>
+                    </ol>
+                    <h5>Manual values</h5>
+                    <ol>
+                        <li>Enter a value in the Manual column and click <b>Save</b>: the website shows it instead of the calculated one, marked "Updated".</li>
+                        <li>Leave a box empty (Calculated value) to keep the calculated value. <b>Reset to Calculated Values</b> removes all manual values.</li>
+                        <li>Daily Geoapify / TomTom refreshes keep updating the calculated values; a manual value stays until you change or reset it.</li>
+                    </ol>
+                    <div class="iv-note">These are estimates and rule-based indicators, not measured audience counts.</div>
+                </div>
+                <div id="ivBody"><div class="iv-help">Loading…</div></div>
+            </div>
             <div class="iv-foot">
                 <span class="iv-msg" id="ivMsg" role="status"></span>
                 <span>
-                    <button type="button" class="iv-btn iv-clear" id="ivClear">Use calculated values</button>
+                    <button type="button" class="iv-btn iv-clear" id="ivClear" title="Remove all manual values and show the calculated values on the website">Reset to Calculated Values</button>
                     <button type="submit" class="iv-btn iv-save" id="ivSave">Save</button>
                 </span>
             </div>
@@ -71,22 +132,24 @@
     function num(v) { return v == null ? '—' : (Math.round(v * 10) / 10) + ' / 10'; }
     function map(o, pct) { if (!o) return '—'; return Object.keys(o).map(function (k) { return esc(k) + (o[k] == null ? '' : (pct ? ' ' + esc(o[k]) + '%' : ': ' + esc(o[k]))); }).join('<br>'); }
     function say(text, cls) { msg.textContent = text || ''; msg.className = 'iv-msg ' + (cls || ''); }
+    function src(s) { if (!s) return ''; var c = s === 'Manual' ? 'man' : (s === 'Calculated' ? 'calc' : 'api'); return '<span class="iv-src ' + c + '">' + esc(s) + '</span>'; }
 
     function render(d) {
         var c = d.calculated, m = d.manual, o = d.options, set = function (v) { return v != null ? '<span class="iv-tag">Manual</span>' : ''; };
-        var trafficOpts = '<option value="">Use calculated</option>' + o.traffic_levels.map(function (l) {
+        var trafficOpts = '<option value="">Calculated value (default)</option>' + o.traffic_levels.map(function (l) {
             return '<option' + (m.traffic === l ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('');
         var audience = o.audience_types.map(function (t) {
             var v = m.audience && m.audience[t] != null ? m.audience[t] : '';
             return '<div><label for="iv-a-' + t + '">' + esc(t) + ' %</label><input class="iv-in" id="iv-a-' + t + '" name="audience[' + t + ']" type="number" min="0" max="100" step="1" value="' + esc(v) + '"></div>'; }).join('');
         var recs = Object.keys(o.sectors).map(function (s) {
             var cur = m.recommendations && m.recommendations[s] ? m.recommendations[s] : '';
-            return '<div><label for="iv-r-' + s.replace(/\W/g, '') + '">' + esc(o.sectors[s].replace('Best for ', '')) + '</label><select class="iv-in" id="iv-r-' + s.replace(/\W/g, '') + '" name="recommendations[' + s + ']"><option value="">Use calculated</option>' +
+            return '<div><label for="iv-r-' + s.replace(/\W/g, '') + '">' + esc(o.sectors[s].replace('Best for ', '')) + '</label><select class="iv-in" id="iv-r-' + s.replace(/\W/g, '') + '" name="recommendations[' + s + ']"><option value="">Calculated value (default)</option>' +
                 o.fits.map(function (f) { return '<option' + (cur === f ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select></div>'; }).join('');
-        var score = function (k) { return '<input class="iv-in" name="' + k + '" type="number" min="0" max="10" step="0.1" placeholder="Use calculated" value="' + (m[k] != null ? esc(m[k]) : '') + '">'; };
+        var score = function (k) { return '<input class="iv-in" name="' + k + '" type="number" min="0" max="10" step="0.1" placeholder="Calculated value (default)" value="' + (m[k] != null ? esc(m[k]) : '') + '">'; };
 
         var hist = d.history.length ? d.history.map(function (h) {
-            return '<tr><td style="white-space:nowrap">' + esc(h.at) + '</td><td>' + esc(h.field) + '</td><td><span class="iv-old">' + esc(h.old) + '</span><br>' + esc(h.new) +
+            return '<tr><td style="white-space:nowrap">' + esc(h.at) + '</td><td>' + esc(h.field) + '</td><td><span class="iv-pn">Previous</span><span class="iv-old">' + esc(h.old) + '</span>' + src(h.old_src) +
+                '<br><span class="iv-pn">New</span>' + esc(h.new) + src(h.new_src) +
                 '</td><td><span class="iv-kind ' + h.kind + '">' + (h.kind === 'auto' ? 'API' : 'Manual') + '</span> ' + esc(h.by) + (h.name ? ' · ' + esc(h.name) : '') + '</td></tr>'; }).join('')
             : '<tr><td colspan="4" style="color:#475569">No changes recorded yet. Every Geoapify / TomTom refresh and manual edit is listed here.</td></tr>';
 
@@ -138,8 +201,14 @@
     }, true);
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') modal.classList.remove('on'); });
     form.addEventListener('submit', function (e) { e.preventDefault(); save(false); });
+    var how = document.getElementById('ivHow'), steps = document.getElementById('ivSteps');
+    how.addEventListener('click', function () {
+        var on = steps.classList.toggle('on');
+        how.setAttribute('aria-expanded', on ? 'true' : 'false');
+        if (on) steps.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
     document.getElementById('ivClear').addEventListener('click', function () {
-        if (confirm('Remove all manual values? The website will show the calculated values again.')) save(true);
+        if (confirm('Reset to calculated values? All manual values for this media are removed and the website shows the calculated values again.')) save(true);
     });
 })();
 </script>

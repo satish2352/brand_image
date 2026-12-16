@@ -489,7 +489,15 @@ class ApiRequestManagerTest extends TestCase
         // Every change is kept as previous → new.
         $rows = DB::table('media_insight_history')->where('media_id', $this->media->id)->where('kind', 'manual')->pluck('field')->all();
         $this->assertEqualsCanonicalizing(['traffic', 'visibility', 'audience', 'recommendations'], $rows);
-        $this->assertSame('8.5 / 10', DB::table('media_insight_history')->where('media_id', $this->media->id)->where('field', 'visibility')->value('new_value'));
+        $vis = DB::table('media_insight_history')->where('media_id', $this->media->id)->where('field', 'visibility')->first();
+        $this->assertSame('8.5 / 10', $vis->new_value);
+        $this->assertSame('calculated', $vis->old_source);   // visibility is worked out from the media's details
+        $this->assertSame('manual', $vis->new_source);
+        $this->assertSame('tomtom_traffic', DB::table('media_insight_history')->where('media_id', $this->media->id)->where('field', 'traffic')->value('old_source'));
+
+        // The modal's history shows where each side came from.
+        $hist = collect($this->asAdmin()->getJson(route('media.insight-values', $enc))->json('history'))->firstWhere('field', 'Visibility Score');
+        $this->assertSame(['Calculated', 'Manual'], [$hist['old_src'], $hist['new_src']]);
 
         // Clearing all brings the calculated values back on the website.
         $this->asAdmin()->postJson(route('media.insight-values.save', $enc), [])->assertOk();
@@ -512,5 +520,6 @@ class ApiRequestManagerTest extends TestCase
         $this->assertSame('Free-flowing traffic', $h->new_value);
         $this->assertSame('auto', $h->kind);
         $this->assertSame('tomtom_traffic', $h->source);
+        $this->assertSame(['tomtom_traffic', 'tomtom_traffic'], [$h->old_source, $h->new_source]);
     }
 }
