@@ -457,4 +457,60 @@ class ApiRequestManagerTest extends TestCase
         $this->asAdmin()->get(route('media.insights.usage'))->assertOk()
             ->assertSee('Automatic run log')->assertSee('Traffic run')->assertSee('Stopped early');
     }
+
+    public function test_admin_sets_insight_values_and_the_website_shows_them(): void
+    {
+        $enc = base64_encode((string) $this->media->id);
+        $panel = fn () => $this->getJson(route('media.insights.show', $enc))->json('html');
+
+        // The media list carries the AI Insights column and modal.
+        $this->asAdmin()->get(route('media.list'))->assertOk()->assertSee('AI Insights')->assertSee('iv-open', false);
+
+        $this->asAdmin()->getJson(route('media.insight-values', $enc))->assertOk()
+            ->assertJsonStructure(['ok', 'media', 'calculated' => ['traffic', 'visibility', 'premium', 'audience', 'recommendations'], 'manual', 'history', 'options']);
+
+        // Audience shares must add up to 100.
+        $this->asAdmin()->postJson(route('media.insight-values.save', $enc), ['audience' => ['Students' => 60, 'Corporate' => 30]])
+            ->assertStatus(422)->assertJson(['ok' => false]);
+        $this->asAdmin()->postJson(route('media.insight-values.save', $enc), ['visibility' => 11])->assertStatus(422);
+
+        $this->asAdmin()->postJson(route('media.insight-values.save', $enc), [
+            'traffic' => 'Heavy traffic', 'visibility' => '8.5', 'premium' => '',
+            'audience' => ['Students' => 60, 'Corporate' => 40],
+            'recommendations' => ['FMCG' => 'Strong fit'],
+        ])->assertOk()->assertJson(['ok' => true]);
+
+        $html = $panel();
+        $this->assertStringContainsString('Heavy traffic', $html);
+        $this->assertStringContainsString('8.5', $html);
+        $this->assertStringContainsString('Students · 60%', $html);
+        $this->assertStringContainsString('Updated by Brand Adda', $html);
+
+        // Every change is kept as previous → new.
+        $rows = DB::table('media_insight_history')->where('media_id', $this->media->id)->where('kind', 'manual')->pluck('field')->all();
+        $this->assertEqualsCanonicalizing(['traffic', 'visibility', 'audience', 'recommendations'], $rows);
+        $this->assertSame('8.5 / 10', DB::table('media_insight_history')->where('media_id', $this->media->id)->where('field', 'visibility')->value('new_value'));
+
+        // Clearing all brings the calculated values back on the website.
+        $this->asAdmin()->postJson(route('media.insight-values.save', $enc), [])->assertOk();
+        $this->assertStringNotContainsString('Updated by Brand Adda', $panel());
+    }
+
+    public function test_api_refresh_keeps_previous_and_new_traffic_level(): void
+    {
+        $this->fakeTomTom();                                   // 30 of 50 km/h → Heavy traffic
+        app(HoardingTrafficService::class)->fetchAndStore($this->media->id, 'admin', 1);
+
+        Http::fake(['*' => Http::response(['flowSegmentData' => [
+            'frc' => 'FRC2', 'currentSpeed' => 50, 'freeFlowSpeed' => 50, 'currentTravelTime' => 72,
+            'freeFlowTravelTime' => 72, 'confidence' => 0.9, 'roadClosure' => false,
+        ]], 200)]);
+        app(HoardingTrafficService::class)->fetchAndStore($this->media->id, 'admin', 1);
+
+        $h = DB::table('media_insight_history')->where('media_id', $this->media->id)->where('field', 'traffic')->latest('id')->first();
+        $this->assertSame('Heavy traffic', $h->old_value);
+        $this->assertSame('Free-flowing traffic', $h->new_value);
+        $this->assertSame('auto', $h->kind);
+        $this->assertSame('tomtom_traffic', $h->source);
+    }
 }

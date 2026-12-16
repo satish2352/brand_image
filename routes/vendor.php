@@ -49,6 +49,9 @@ Route::prefix('vendor-panel')->name('vendor.')->group(function () {
         Route::post('media/{id}', [Vendor\MediaController::class, 'update'])->whereNumber('id')->name('media.update');
         Route::post('media/{id}/delete', [Vendor\MediaController::class, 'destroy'])->whereNumber('id')->name('media.destroy');
         Route::post('media/{id}/toggle', [Vendor\MediaController::class, 'toggle'])->whereNumber('id')->name('media.toggle');
+        // AI Insights modal: calculated values, manual values (shown on the website), value history.
+        Route::get('media/{id}/insight-values', [\App\Http\Controllers\InsightValuesController::class, 'vendorShow'])->whereNumber('id')->name('media.insight-values');
+        Route::post('media/{id}/insight-values', [\App\Http\Controllers\InsightValuesController::class, 'vendorSave'])->whereNumber('id')->middleware('throttle:30,1')->name('media.insight-values.save');
         Route::post('media/{id}/images', [Vendor\MediaController::class, 'uploadImages'])->whereNumber('id')->name('media.images.upload');
         Route::post('media/{id}/images/{imageId}/delete', [Vendor\MediaController::class, 'deleteImage'])->whereNumber(['id', 'imageId'])->name('media.images.delete');
 

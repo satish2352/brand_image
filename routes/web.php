@@ -126,6 +126,9 @@ Route::group(['middleware' => ['SuperAdmin']], function () {
         Route::post('image/delete', [MediaManagementController::class, 'deleteImage'])->name('media.image.delete');
         Route::post('image/upload', [MediaManagementController::class, 'uploadImage'])->name('media.image.upload');
         Route::get('view-details/{encodedId}', [MediaManagementController::class, 'viewDetails'])->name('media.viewdetails');
+        /* AI INSIGHTS MODAL — calculated values, manual values (shown on the website) and value history */
+        Route::get('{encodedId}/insight-values', [\App\Http\Controllers\InsightValuesController::class, 'adminShow'])->name('media.insight-values');
+        Route::post('{encodedId}/insight-values', [\App\Http\Controllers\InsightValuesController::class, 'adminSave'])->middleware('throttle:30,1')->name('media.insight-values.save');
 
         /* NEARBY-PLACES API USAGE — Geoapify / SerpApi credits vs budget, coverage, log */
         Route::get('insights-usage', [InsightsUsageController::class, 'index'])->name('media.insights.usage');

@@ -227,6 +227,7 @@
                                              column further right, which is a different
                                              field (media_management.media_code). --}}
                                         <th>Sector Code</th>
+                                        <th title="Location Insights: calculated and manual values, value history">AI Insights</th>
                                         <th>Media Title</th>
                                         <th>Category</th>
                                         <th>State</th>
@@ -251,6 +252,10 @@
                                             {{-- <td>{{ $key + 1 }}</td> --}}
                                             <td>{{ $mediaList->firstItem() + $key }}</td>
                                             <td><span class="badge bg-success text-white">{{ $media->hoarding_code ?? '-' }}</span></td>
+                                            <td class="no-row-link text-center">
+                                                <button type="button" class="iv-icon iv-open" data-id="{{ base64_encode($media->id) }}"
+                                                    title="AI Insights: view and change values" aria-label="AI Insights for {{ $media->hoarding_code }}"><i class="mdi mdi-chart-box-outline"></i></button>
+                                            </td>
                                             <td>
                                                 {{ $media->media_title ?? '-' }}
                                                 @if (isset($media->is_available) && !$media->is_available)
@@ -307,13 +312,17 @@
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="14" class="text-center">
+                                            <td colspan="16" class="text-center">
                                                 No media found
                                             </td>
                                         </tr>
                                     @endforelse
                                 </tbody>
                             </table>
+                            @include('insights.values-modal', [
+                                'ivShowUrl' => route('media.insight-values', '__ID__'),
+                                'ivSaveUrl' => route('media.insight-values.save', '__ID__'),
+                            ])
                             <div class="d-flex justify-content-between  mt-3">
 
                                 {{-- LEFT : COUNT --}}

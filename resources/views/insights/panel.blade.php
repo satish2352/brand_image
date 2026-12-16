@@ -21,6 +21,7 @@
         'rule_based'  => ['Rule-based', 'ins-badge--est'],
         'available'   => ['Available', 'ins-badge--ok'],
         'tomtom'      => ['TomTom', 'ins-badge--ok'],
+        'manual'      => ['Updated', 'ins-badge--ok'],
         'unavailable' => ['Not Available', 'ins-badge--na'],
     ];
     $b = fn($status) => $badge[$status] ?? $badge['unavailable'];
@@ -124,7 +125,7 @@
                     <span class="ins-badge {{ $b($p['recommendation']['status'])[1] }}">{{ $b($p['recommendation']['status'])[0] }}</span>
                 </div>
                 @forelse ($p['recommendation']['value'] as $r)
-                    <div class="ins-sector" title="Based on {{ $r['basis'] }}">
+                    <div class="ins-sector" title="{{ !empty($r['basis']) ? 'Based on ' . $r['basis'] : '' }}">
                         <span>{{ $r['label'] ?? $r['sector'] }}</span>
                         <span class="ins-badge {{ $r['fit'] === 'Strong fit' ? 'ins-badge--ok' : ($r['fit'] === 'Moderate fit' ? 'ins-badge--est' : 'ins-badge--na') }}">{{ $r['fit'] }}</span>
                     </div>

@@ -19,7 +19,7 @@ class ScheduledRunLog extends Model
         'prune-vendor'    => 'Clean-up: vendor activity log',
         'prune-notify'    => 'Clean-up: notifications',
         'prune-api-log'   => 'Clean-up: API request log',
-        'prune-cron-log'  => 'Clean-up: this run log',
+        'prune-cron-log'  => 'Clean-up: run log and insight history',
     ];
 
     protected $guarded = [];

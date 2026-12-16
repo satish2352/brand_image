@@ -413,7 +413,15 @@ class MediaInsightsService
             }
         }
 
-        return MediaInsight::updateOrCreate(['media_id' => $media['id']], $fields)->load('placeResult');
+        // History: keep previous → new for every value this calculation changed.
+        $before = MediaInsight::where('media_id', $media['id'])->first();
+        $after = MediaInsight::updateOrCreate(['media_id' => $media['id']], $fields)->load('placeResult');
+        // Newly fetched places → the provider's refresh; otherwise a recalculation (media edited).
+        $fresh = $location && (!$before?->places_fetched_at || ($location->fetched_at && $location->fetched_at->gt($before->places_fetched_at)));
+        $source = $fresh ? $location->provider : 'recalculated';
+        InsightOverrideService::recordCalculated((int) $media['id'], $before, $after, $source);
+
+        return $after;
     }
 
     /**
@@ -562,6 +570,8 @@ class MediaInsightsService
             ],
         ];
 
+        $points = $this->applyManual($points, (int) $media['id']);
+
         return [
             'points'        => $points,
             'places'        => $places,
@@ -573,6 +583,56 @@ class MediaInsightsService
             'attribution'   => $location ? $this->providerByName($location->provider)?->attribution() : null,
             'has_location'  => $this->hasCoordinates($media),
         ];
+    }
+
+    /**
+     * Values set by hand (Super Admin or the media's vendor) replace the
+     * calculated ones on the website; empty ones keep the calculated value.
+     */
+    private function applyManual(array $points, int $mediaId): array
+    {
+        $o = app(InsightOverrideService::class)->override($mediaId);
+        if (!$o) {
+            return $points;
+        }
+
+        $note = 'Updated by ' . ($o->updated_by_type === 'vendor' ? 'the media owner' : 'Brand Adda')
+            . ' on ' . $o->updated_at?->format('d M Y') . '.';
+
+        if ($o->traffic_level) {
+            $points['traffic'] = ['label' => $points['traffic']['label'], 'value' => $o->traffic_level,
+                'details' => [], 'status' => 'manual', 'note' => $note];
+        }
+        foreach (['visibility' => 'visibility_score', 'premium' => 'premium_score'] as $k => $col) {
+            if ($o->{$col} !== null) {
+                $points[$k] = array_merge($points[$k], ['value' => (float) $o->{$col}, 'status' => 'manual', 'note' => $note]);
+            }
+        }
+        if ($o->audience) {
+            $types = [];
+            foreach ($o->audience as $type => $share) {
+                $types[] = ['type' => $type, 'share' => (int) $share, 'examples' => []];
+            }
+            usort($types, fn ($a, $b) => $b['share'] <=> $a['share']);
+            $points['audience'] = array_merge($points['audience'], ['value' => $types, 'status' => 'manual', 'note' => $note]);
+        }
+        if ($o->recommendations) {
+            $items = [];
+            foreach ($points['recommendation']['value'] as $r) {
+                $items[$r['sector']] = $r;
+            }
+            foreach ($o->recommendations as $sector => $fit) {
+                $items[$sector] = ['sector' => $sector, 'fit' => $fit,
+                    'label' => MediaScoringService::SECTOR_LABELS[$sector] ?? $sector] + ($items[$sector] ?? []);
+                $items[$sector]['fit'] = $fit;
+            }
+            $rank = array_flip(InsightOverrideService::FITS);
+            uasort($items, fn ($a, $b) => ($rank[$a['fit']] ?? 9) <=> ($rank[$b['fit']] ?? 9));
+            $points['recommendation'] = array_merge($points['recommendation'],
+                ['value' => array_values($items), 'status' => 'manual', 'note' => $note]);
+        }
+
+        return $points;
     }
 
     /* TomTom road classes (Functional Road Class), most important first. */
@@ -607,19 +667,7 @@ class MediaInsightsService
         $current = $t['current_speed'];
         $free = $t['free_flow_speed'];
 
-        if ($t['road_closure']) {
-            $level = 'Road closed';
-        } elseif ($current === null || !$free) {
-            $level = null;
-        } else {
-            $ratio = $current / $free;
-            $level = match (true) {
-                $ratio >= 0.85 => 'Free-flowing traffic',
-                $ratio >= 0.65 => 'Moderate traffic',
-                $ratio >= 0.40 => 'Heavy traffic',
-                default        => 'Very heavy traffic',
-            };
-        }
+        $level = InsightOverrideService::trafficLevel($current, $free, (bool) $t['road_closure']);
 
         $fmt = fn($v) => rtrim(rtrim(number_format((float) $v, 1), '0'), '.');
         $details = array_filter([

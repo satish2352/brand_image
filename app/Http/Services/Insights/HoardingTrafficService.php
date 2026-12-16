@@ -122,7 +122,16 @@ class HoardingTrafficService
             ]);
         }
 
+        $previous = $result['ok'] ? HoardingTrafficData::where('media_id', $media->id)->first() : null;
         $record = HoardingTrafficData::updateOrCreate(['media_id' => $media->id], $values);
+
+        // History: previous → new traffic level from this TomTom refresh.
+        if ($previous && $previous->traffic_updated_at) {
+            $level = fn ($t) => InsightOverrideService::trafficLevel(
+                $t->current_speed !== null ? (float) $t->current_speed : null,
+                $t->free_flow_speed !== null ? (float) $t->free_flow_speed : null, (bool) $t->road_closure);
+            InsightOverrideService::record($media->id, 'traffic', $level($previous), $level($record), 'auto', 'tomtom_traffic');
+        }
 
         return $this->outcome(
             $result['ok'] ? HoardingTrafficData::SUCCESS : HoardingTrafficData::FAILED,

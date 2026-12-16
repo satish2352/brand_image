@@ -90,6 +90,7 @@
                     <tr>
                         <th>Sr. No.</th>
                         <th>{!! $sortLink('code', 'Sector Code') !!}</th>
+                        <th title="Location Insights: calculated and manual values, value history">AI Insights</th>
                         <th>{!! $sortLink('title', 'Media Title') !!}</th>
                         <th>{!! $sortLink('category', 'Category') !!}</th>
                         <th>State</th>
@@ -111,6 +112,10 @@
                         <tr class="vp-row-link" data-href="{{ route('vendor.media.show', $row->id) }}" title="Open details">
                             <td class="nowrap">{{ $media->firstItem() + $loop->index }}</td>
                             <td class="nowrap" style="font-weight:700">{{ $row->hoarding_code ?: '—' }}</td>
+                            <td class="vp-no-link" style="text-align:center">
+                                <button type="button" class="iv-icon iv-open" data-id="{{ $row->id }}"
+                                    title="AI Insights: view and change values" aria-label="AI Insights for {{ $row->hoarding_code }}"><i class="fa-solid fa-chart-column"></i></button>
+                            </td>
                             <td style="font-weight:600;min-width:180px">{{ $row->media_title }}</td>
                             <td class="nowrap">{{ $row->category_name }}</td>
                             <td class="nowrap">{{ $row->state_name }}</td>
@@ -157,7 +162,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="15" style="text-align:center;padding:40px;color:#475569">
+                        <tr><td colspan="16" style="text-align:center;padding:40px;color:#475569">
                             @if (trim($f['q'] ?? '') !== '')
                                 No media matches “{{ $f['q'] }}”. <a href="{{ route('vendor.inventory', request()->except(['q', 'page'])) }}">Clear search</a>
                             @else
@@ -167,6 +172,10 @@
                     @endforelse
                 </tbody>
             </table>
+            @include('insights.values-modal', [
+                'ivShowUrl' => route('vendor.media.insight-values', '__ID__'),
+                'ivSaveUrl' => route('vendor.media.insight-values.save', '__ID__'),
+            ])
         </div>
 
         <div class="vp-pagination">

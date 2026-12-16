@@ -527,6 +527,26 @@ class VendorInventoryModuleTest extends TestCase
         $this->assertSame(1, (int) $past->fresh()->is_deleted);
     }
 
+    public function test_vendor_sets_insight_values_on_own_media_only(): void
+    {
+        config(['services.insights.fetch_on_view' => false]);
+        $own = $this->makeMedia($this->vendor);
+        $foreign = $this->makeMedia($this->otherVendor);
+
+        // The list carries the AI Insights column and modal.
+        $this->asVendor()->get(route('vendor.inventory'))->assertOk()->assertSee('AI Insights')->assertSee('iv-open', false);
+
+        $this->asVendor()->getJson(route('vendor.media.insight-values', $own->id))->assertOk()->assertJson(['ok' => true]);
+        $this->asVendor()->getJson(route('vendor.media.insight-values', $foreign->id))->assertNotFound();
+        $this->asVendor()->postJson(route('vendor.media.insight-values.save', $foreign->id), ['visibility' => 9])->assertNotFound();
+
+        $this->asVendor()->postJson(route('vendor.media.insight-values.save', $own->id), ['visibility' => '7.5'])
+            ->assertOk()->assertJson(['ok' => true]);
+        $this->assertSame(7.5, (float) DB::table('media_insight_overrides')->where('media_id', $own->id)->value('visibility_score'));
+        $this->assertSame('vendor', DB::table('media_insight_history')->where('media_id', $own->id)->value('source'));
+        $this->assertTrue(DB::table('panel_notifications')->where('type', 'insights_updated')->where('media_id', $own->id)->exists());
+    }
+
     public function test_vendor_cannot_delete_approved_media(): void
     {
         $approved = $this->makeMedia($this->vendor); // approved by Brand Adda

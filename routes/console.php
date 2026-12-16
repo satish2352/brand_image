@@ -76,5 +76,5 @@ $logged(Schedule::command('model:prune', [
 $logged(Schedule::command('model:prune', ['--model' => [\App\Models\ApiUsageLog::class]]), 'prune-api-log', 'model:prune ApiUsageLog')
     ->dailyAt('02:30')->withoutOverlapping(60)->onOneServer();
 
-$logged(Schedule::command('model:prune', ['--model' => [\App\Models\ScheduledRunLog::class]]), 'prune-cron-log', 'model:prune ScheduledRunLog')
+$logged(Schedule::command('model:prune', ['--model' => [\App\Models\ScheduledRunLog::class, \App\Models\MediaInsightHistory::class]]), 'prune-cron-log', 'model:prune ScheduledRunLog, MediaInsightHistory')
     ->dailyAt('02:45')->withoutOverlapping(60)->onOneServer();
