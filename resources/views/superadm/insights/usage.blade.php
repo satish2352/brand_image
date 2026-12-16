@@ -358,7 +358,32 @@
                             <div class="col-md-6">
                                 <div class="am-muted" style="font-size:13px">Places come from <b style="color:#111827">{{ $settings['places_provider'] === 'geoapify' ? 'Geoapify' : 'TomTom' }}</b>
                                     ({{ $settings['geoapify_places'] }} places per hoarding). Daily limits: places {{ number_format($settings[$settings['places_provider'] === 'geoapify' ? 'geoapify_daily_limit' : 'tomtom_daily_limit']) }},
-                                    traffic {{ number_format($settings['tomtom_traffic_daily_limit']) }}.</div>
+                                    traffic {{ number_format($settings['tomtom_traffic_daily_limit']) }}.
+                                    Hoardings per day: places {{ $settings['places_min_per_day'] ?: 'auto' }}–{{ $settings['places_max_per_day'] ?: 'no max' }}, traffic {{ $settings['traffic_min_per_day'] ?: 'auto' }}–{{ $settings['traffic_max_per_day'] ?: 'no max' }}.</div>
+                                <div class="am-perday" style="margin:12px 0 4px;padding:12px;border:1px solid #FED7AA;background:#FFF7ED;border-radius:10px">
+                                    @php
+                                        $amActive = \App\Support\ApiControl::activeHoardings();
+                                        $amToday = ['places' => \App\Support\ApiControl::perDay('places'), 'traffic' => \App\Support\ApiControl::perDay('traffic')];
+                                    @endphp
+                                    <span class="am-label" style="margin-top:0">Hoardings updated per day</span>
+                                    <div class="am-muted" style="font-size:12px;margin-bottom:8px">
+                                        Worked out every day from the active hoardings ({{ number_format($amActive) }} now) ÷ refresh days,
+                                        then kept between your minimum and maximum, e.g. 200 – 300. Leave 0 for no minimum / no maximum.
+                                        Changes apply from the next daily run; the daily API limits still apply.</div>
+                                    @foreach ([['places', 'Nearby places (' . ($settings['places_provider'] === 'geoapify' ? 'Geoapify' : 'TomTom') . ')', 3000], ['traffic', 'Traffic (TomTom Traffic)', 2500]] as [$k, $t, $cap])
+                                        <div style="margin-bottom:8px">
+                                            <div style="font-size:13px;color:#111827;font-weight:600">{{ $t }}
+                                                <span class="am-muted" style="font-weight:400">· today: {{ $amToday[$k] !== null ? number_format($amToday[$k]) . ' hoardings' : 'no cap' }}</span></div>
+                                            <div style="display:flex;gap:8px;align-items:center;margin-top:4px">
+                                                <label for="{{ $k }}_min" class="am-muted" style="margin:0;font-size:12px">Min</label>
+                                                <input id="{{ $k }}_min" name="{{ $k }}_min_per_day" type="number" min="0" max="{{ $cap }}" class="form-control" style="max-width:110px" value="{{ old($k . '_min_per_day', $settings[$k . '_min_per_day']) }}" required>
+                                                <label for="{{ $k }}_max" class="am-muted" style="margin:0;font-size:12px">Max</label>
+                                                <input id="{{ $k }}_max" name="{{ $k }}_max_per_day" type="number" min="0" max="{{ $cap }}" class="form-control" style="max-width:110px" value="{{ old($k . '_max_per_day', $settings[$k . '_max_per_day']) }}" required>
+                                            </div>
+                                            @error($k . '_max_per_day')<div class="text-danger" style="font-size:12px">{{ $message }}</div>@enderror
+                                        </div>
+                                    @endforeach
+                                </div>
                                 <details class="am-sub" id="amAdvanced" @if ($errors->any()) open @endif>
                                     <summary>Limits &amp; advanced settings</summary>
                                     <div>

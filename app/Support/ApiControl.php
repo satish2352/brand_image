@@ -23,6 +23,7 @@ class ApiControl
 {
     public const GROUP = 'api_control';
 
+
     public const SERVICES = [
         'geoapify'       => 'Geoapify Places',
         'tomtom'         => 'TomTom Places',
@@ -89,6 +90,13 @@ class ApiControl
             'traffic_refresh_days' => self::int('api_traffic_refresh_days', self::REFRESH_DAYS, 1),
             'geoapify_places'      => in_array($n = self::int('api_geoapify_places', (int) config('services.geoapify.limit', 60), 1), self::PLACES_CHOICES, true) ? $n : 60,
             'spread_evenly'        => Setting::getBool('api_spread_evenly', true),
+            // Hoardings fetched per day by each daily run: worked out every day from the
+            // active hoardings (÷ refresh days), kept between the minimum and maximum
+            // Super Admin sets (e.g. 200–300). 0 = no minimum / no maximum.
+            'places_min_per_day'   => self::int('api_places_min_per_day', 0),
+            'places_max_per_day'   => self::int('api_places_max_per_day', 0),
+            'traffic_min_per_day'  => self::int('api_traffic_min_per_day', 0),
+            'traffic_max_per_day'  => self::int('api_traffic_max_per_day', 0),
             // Auto: refresh days follow the number of active hoardings (see autoCycle()).
             'auto_cycle'           => Setting::getBool('api_auto_cycle', true),
             // Auto never refreshes more often than this (a week by default), even when the free
@@ -144,6 +152,10 @@ class ApiControl
             'services.api_control.places_auto'    => $s['places_auto'],
             'services.api_control.traffic_auto'   => $s['traffic_auto'],
             'services.api_control.spread_evenly'  => $s['spread_evenly'],
+            'services.api_control.per_day' => [
+                'places'  => ['min' => $s['places_min_per_day'], 'max' => $s['places_max_per_day']],
+                'traffic' => ['min' => $s['traffic_min_per_day'], 'max' => $s['traffic_max_per_day']],
+            ],
         ]);
     }
 
@@ -201,18 +213,47 @@ class ApiControl
      */
     public static function scheduleRoom(string $kind): ?int
     {
-        if (!(bool) (config('services.api_control.spread_evenly') ?? true)) {
+        $perDay = self::perDay($kind);
+        if ($perDay === null) {
             return null;
         }
-        $days = $kind === 'traffic'
-            ? max(1, (int) config('services.tomtom.traffic_refresh_days', self::REFRESH_DAYS))
-            : max(1, (int) config('services.geoapify.cache_days', self::REFRESH_DAYS));
-        $perDay = (int) ceil(self::activeHoardings() / $days * 1.1);
         $provider = $kind === 'traffic' ? 'tomtom_traffic' : (string) config('services.insights.places_provider', 'geoapify');
         $done = ApiUsageLog::where('provider', $provider)->where('source', 'scheduler')
             ->where('requested_at', '>=', now()->startOfDay())->where('credits_consumed', '>', 0)->count();
 
         return max(0, $perDay - $done);
+    }
+
+    /**
+     * Hoardings the daily run of $kind may fetch today, worked out fresh each day:
+     * active hoardings ÷ refresh days (+10% catch-up), then kept between the
+     * minimum and maximum Super Admin set (e.g. 200–300; 0 = none). So when
+     * hoardings are added or removed the number follows, inside that range.
+     * null = no per-day cap ("spread evenly" off and no range set).
+     */
+    public static function perDay(string $kind): ?int
+    {
+        $range = (array) (config('services.api_control.per_day.' . $kind) ?? []);
+        $min = max(0, (int) ($range['min'] ?? 0));
+        $max = max(0, (int) ($range['max'] ?? 0));
+        $spread = (bool) (config('services.api_control.spread_evenly') ?? true);
+
+        if (!$spread && !$min && !$max) {
+            return null;
+        }
+        $days = $kind === 'traffic'
+            ? max(1, (int) config('services.tomtom.traffic_refresh_days', self::REFRESH_DAYS))
+            : max(1, (int) config('services.geoapify.cache_days', self::REFRESH_DAYS));
+        $auto = (int) ceil(self::activeHoardings() / $days * 1.1);
+
+        if ($min) {
+            $auto = max($auto, $min);
+        }
+        if ($max) {
+            $auto = min($auto, max($max, $min));
+        }
+
+        return $auto;
     }
 
     /* ======================= AUTOMATIC RUN TIMES ======================= */

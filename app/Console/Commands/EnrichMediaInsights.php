@@ -65,7 +65,8 @@ class EnrichMediaInsights extends Command
             return self::SUCCESS;
         }
 
-        $batch = (int) ($this->option('limit') ?: config('services.geoapify.batch_size', 500));
+        $batch = (int) ($this->option('limit') ?: max((int) config('services.geoapify.batch_size', 500),
+            (int) (\App\Support\ApiControl::perDay('places') ?? 0)));
         // Worst case every one of them costs max_cost credits.
         $affordable = intdiv($quota['remaining'], max(1, $quota['max_cost']));
         $take = max(0, min($batch, $affordable));
