@@ -23,7 +23,6 @@ class ApiControl
 {
     public const GROUP = 'api_control';
 
-
     public const SERVICES = [
         'geoapify'       => 'Geoapify Places',
         'tomtom'         => 'TomTom Places',
@@ -44,12 +43,6 @@ class ApiControl
     public const REFRESH_DAYS = 8;
 
     /**
-     * Auto refresh days keep this share of each daily limit free for page views and
-     * Super Admin runs; the hourly runs use the rest.
-     */
-    public const AUTO_RESERVE = 0.2;
-
-    /**
      * How often the automatic runs start (Super Admin → API Request Manager). [label, hours between runs];
      * 'daily' runs once, at the start of the run window.
      */
@@ -63,9 +56,6 @@ class ApiControl
 
     /** Cache key the scheduler touches every minute, so the page can tell whether the server cron runs. */
     public const HEARTBEAT_KEY = 'api_control.scheduler_heartbeat';
-
-    /** Auto refreshes each hoarding at most this often unless the page says otherwise (once a week). */
-    public const AUTO_MIN_DAYS = 7;
 
     /** Places asked from Geoapify per hoarding; every 20 cost 1 credit. */
     public const PLACES_CHOICES = [20, 40, 60, 80, 100];
@@ -95,11 +85,6 @@ class ApiControl
             // hoardings ÷ refresh days. The daily API limits still apply.
             'places_per_day'       => self::int('api_places_per_day', 0),
             'traffic_per_day'      => self::int('api_traffic_per_day', 0),
-            // Auto: refresh days follow the number of active hoardings (see autoCycle()).
-            'auto_cycle'           => Setting::getBool('api_auto_cycle', true),
-            // Auto never refreshes more often than this (a week by default), even when the free
-            // limits would allow it; with many hoardings the worked-out cycle is longer anyway.
-            'auto_min_days'        => self::int('api_auto_min_days', self::AUTO_MIN_DAYS, 1),
             // Automatic run times: how often, and the hours they may run in (0–24 = any time;
             // e.g. 22 → 6 = nights only).
             // Both automatic runs are fixed at once a day, at the start of the run window.
@@ -117,22 +102,6 @@ class ApiControl
             $s = self::settings();
         } catch (Throwable) {
             return;
-        }
-
-        // The days the admin typed in (Places, for / Traffic, refresh every), before Auto changes them:
-        // the automatic hoardings-per-day number follows these, like the planner does.
-        $enteredDays = ['places' => $s['places_cache_days'], 'traffic' => $s['traffic_refresh_days']];
-
-        // Auto: as hoardings are added (15,000 this month, 20,000 next), the refresh days grow so the
-        // hourly runs keep fitting inside the free plans. The hand-set days apply when Auto is off.
-        if ($s['auto_cycle']) {
-            try {
-                $auto = self::autoCycle($s);
-                $s['places_cache_days'] = $auto['places_days'];
-                $s['traffic_refresh_days'] = $auto['traffic_days'];
-            } catch (Throwable) {
-                // no media table yet: keep the saved days
-            }
         }
 
         config([
@@ -155,7 +124,6 @@ class ApiControl
             'services.api_control.traffic_auto'   => $s['traffic_auto'],
             'services.api_control.spread_evenly'  => $s['spread_evenly'],
             'services.api_control.per_day' => ['places' => $s['places_per_day'], 'traffic' => $s['traffic_per_day']],
-            'services.api_control.entered_days' => $enteredDays,
         ]);
     }
 
@@ -247,9 +215,9 @@ class ApiControl
     public static function autoPerDay(string $kind): int
     {
         // Active hoardings ÷ the days entered on the page (e.g. 4,612 ÷ 20 = 231), same as the planner.
-        $days = max(1, (int) (config('services.api_control.entered_days.' . $kind)
-            ?? ($kind === 'traffic' ? config('services.tomtom.traffic_refresh_days') : config('services.geoapify.cache_days'))
-            ?? self::REFRESH_DAYS));
+        $days = max(1, (int) ($kind === 'traffic'
+            ? config('services.tomtom.traffic_refresh_days', self::REFRESH_DAYS)
+            : config('services.geoapify.cache_days', self::REFRESH_DAYS)));
 
         return (int) ceil(self::activeHoardings() / $days);
     }
@@ -322,60 +290,6 @@ class ApiControl
         $t = Cache::get(self::HEARTBEAT_KEY);
 
         return $t ? \Carbon\Carbon::createFromTimestamp((int) $t) : null;
-    }
-
-    /** Active hoardings, counted at most once an hour (apply() runs on every request). */
-    public static function cachedHoardings(): int
-    {
-        return (int) Cache::remember('api_control.active_hoardings', 3600, fn () => self::activeHoardings());
-    }
-
-    /**
-     * Auto refresh days: the shortest cycle in which the hourly runs can refresh every active
-     * hoarding without passing the daily limits (each capped at its free plan), keeping
-     * AUTO_RESERVE of each limit free. The 1.1 matches scheduleRoom()'s 10% catch-up.
-     *
-     * @return array{hoardings:int,places_days:int,traffic_days:int,places_per_day:int,traffic_per_day:int,places_units:int,places_unit:string,places_budget:int,traffic_budget:int}
-     */
-    public static function autoCycle(array $s, ?int $hoardings = null): array
-    {
-        $h   = max(0, $hoardings ?? self::cachedHoardings());
-        $use = 1 - self::AUTO_RESERVE;
-        $plan = min($s['tomtom_plan_daily_limit'], self::FREE_LIMITS['tomtom']['limit']);
-
-        if ($s['places_provider'] === 'geoapify') {
-            $cost = max(1, (int) ceil($s['geoapify_places'] / 20));
-            $placesBudget = (int) floor(min($s['geoapify_daily_limit'], self::FREE_LIMITS['geoapify']['limit']) * $use); // credits
-            $trafficBudget = (int) floor(min($s['tomtom_traffic_daily_limit'], $plan) * $use);
-            $unit = 'credits';
-        } else {
-            $cost = 1;
-            $placesBudget = (int) floor(min($s['tomtom_daily_limit'], intdiv($plan, 2)) * $use); // TomTom Places + Traffic share the plan
-            $trafficBudget = (int) floor(min($s['tomtom_traffic_daily_limit'], intdiv($plan, 2)) * $use);
-            $unit = 'requests';
-        }
-
-        $minDays = max(1, (int) ($s['auto_min_days'] ?? 1));
-        $days = fn (int $hoardingsPerDayBudget) => $hoardingsPerDayBudget > 0
-            ? min(365, max($minDays, (int) ceil($h * 1.1 / $hoardingsPerDayBudget)))
-            : 365;
-        $placesDays  = $days(intdiv($placesBudget, $cost));
-        $trafficDays = $days($trafficBudget);
-
-        return [
-            'hoardings'       => $h,
-            'places_days'     => $placesDays,
-            'traffic_days'    => $trafficDays,
-            'places_per_day'  => (int) ceil($h / $placesDays),
-            'traffic_per_day' => (int) ceil($h / $trafficDays),
-            'places_units'    => (int) ceil($h / $placesDays) * $cost,
-            'places_unit'     => $unit,
-            'places_budget'   => $placesBudget,
-            'traffic_budget'  => $trafficBudget,
-            // false: even a 365-day cycle needs more than the daily limit allows (raise the limit)
-            'places_fits'     => (int) ceil($h / $placesDays) * $cost <= $placesBudget,
-            'traffic_fits'    => (int) ceil($h / $trafficDays) <= $trafficBudget,
-        ];
     }
 
     /**

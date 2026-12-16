@@ -81,7 +81,7 @@ class ApiRequestManagerTest extends TestCase
             'places_provider' => 'geoapify', 'geoapify_enabled' => true, 'tomtom_enabled' => true, 'tomtom_traffic_enabled' => true,
             'geoapify_daily_limit' => 3000, 'tomtom_daily_limit' => 2000, 'tomtom_traffic_daily_limit' => 2000, 'tomtom_plan_daily_limit' => 2500,
             'places_auto' => true, 'traffic_auto' => true, 'fetch_on_view' => true, 'places_cache_days' => 8, 'traffic_refresh_days' => 8,
-            'geoapify_places' => 60, 'spread_evenly' => true, 'auto_cycle' => false, // these tests set the days by hand
+            'geoapify_places' => 60, 'spread_evenly' => true,
             'places_per_day' => 0, 'traffic_per_day' => 0,
         ], $over);
     }
@@ -144,13 +144,13 @@ class ApiRequestManagerTest extends TestCase
     public function test_hoardings_per_day_are_automatic_or_set_by_admin(): void
     {
         config(['services.tomtom.traffic_refresh_days' => 7, 'services.geoapify.cache_days' => 7, 'services.api_control.spread_evenly' => true,
-            'services.api_control.per_day' => ['places' => 0, 'traffic' => 0], 'services.api_control.entered_days' => ['places' => 7, 'traffic' => 7]]);
+            'services.api_control.per_day' => ['places' => 0, 'traffic' => 0]]);
         $auto = (int) ceil(ApiControl::activeHoardings() / 7);
         $this->assertSame($auto, ApiControl::perDay('traffic'));          // nothing set: follows the hoardings
 
         // One more active hoarding changes it by itself.
         MediaManagement::forceCreate(array_merge($this->media->getAttributes(), ['id' => null, 'hoarding_code' => 'HDAPI' . random_int(10000, 99999)]));
-        config(['services.api_control.entered_days.traffic' => 1]);
+        config(['services.tomtom.traffic_refresh_days' => 1]);
         $this->assertSame(ApiControl::activeHoardings(), ApiControl::perDay('traffic'));
 
         $form = ['places_provider' => 'geoapify', 'geoapify_daily_limit' => 3000, 'tomtom_daily_limit' => 0,
@@ -283,16 +283,26 @@ class ApiRequestManagerTest extends TestCase
         $this->assertFalse(ApiControl::plan(10000, 7, 60, 'tomtom')['tomtom_ok']);
     }
 
-    public function test_automatic_per_day_follows_the_entered_days_even_with_auto_on(): void
+    public function test_entered_days_decide_the_hoardings_per_day(): void
     {
-        // e.g. 4,612 hoardings, 20 days entered → 231 a day, even while Auto refresh days is on.
-        ApiControl::save($this->defaults(['auto_cycle' => true, 'places_cache_days' => 20, 'traffic_refresh_days' => 20,
-            'places_per_day' => 0, 'traffic_per_day' => 0]));
-        ApiControl::apply();
+        // e.g. 4,612 hoardings, 20 days → 231 a day, the same as the planner shows.
+        ApiControl::save($this->defaults(['places_cache_days' => 20, 'traffic_refresh_days' => 20, 'places_per_day' => 0, 'traffic_per_day' => 0]));
         $expected = (int) ceil(ApiControl::activeHoardings() / 20);
         $this->assertSame($expected, ApiControl::perDay('places'));
         $this->assertSame($expected, ApiControl::perDay('traffic'));
         $this->assertSame($expected, ApiControl::plan(ApiControl::activeHoardings(), 20, 60, 'geoapify')['per_day']);
+        $this->assertSame(20, (int) config('services.geoapify.cache_days'));
+        $this->assertSame(20, (int) config('services.tomtom.traffic_refresh_days'));
+
+        // Typing the automatic number keeps it automatic, so it still follows the hoardings later.
+        $form = $this->defaults(['places_cache_days' => 20, 'traffic_refresh_days' => 20, 'places_per_day' => $expected, 'places_per_day_auto' => -1]);
+        $this->asAdmin()->post(route('media.insights.usage.save'), $form)->assertSessionHas('success');
+        $this->assertSame(0, ApiControl::settings()['places_per_day']);
+
+        // No Auto refresh days setting any more; the TomTom Places limit is hidden while places come from Geoapify.
+        $this->asAdmin()->get(route('media.insights.usage'))->assertOk()
+            ->assertDontSee('Auto refresh days')->assertDontSee('refresh at most every')
+            ->assertDontSee('for="tomtom_daily_limit"', false)->assertSee('name="tomtom_daily_limit"', false);
     }
 
     public function test_hourly_runs_spread_the_cycle_evenly(): void
@@ -310,65 +320,6 @@ class ApiRequestManagerTest extends TestCase
 
         ApiControl::save($this->defaults(['spread_evenly' => false]));
         $this->assertNull(ApiControl::scheduleRoom('traffic'));
-    }
-
-    public function test_auto_refresh_days_follow_the_hoarding_count(): void
-    {
-        $s = ApiControl::settings();
-        $s = array_merge($s, ['places_provider' => 'geoapify', 'geoapify_places' => 60, 'geoapify_daily_limit' => 2500,
-            'tomtom_traffic_daily_limit' => 2000, 'tomtom_plan_daily_limit' => 2500]);
-
-        // 60 places = 3 credits; 80% of 2,500 = 2,000 credits a day for the hourly runs.
-        $a = ApiControl::autoCycle($s, 4596);
-        $this->assertSame(8, $a['places_days']);
-        $this->assertLessThanOrEqual(2000, $a['places_units']);
-        $b = ApiControl::autoCycle($s, 15000);
-        $c = ApiControl::autoCycle($s, 20000);
-        $this->assertSame(25, $b['places_days']);
-        $this->assertSame(34, $c['places_days']);                // more hoardings -> longer cycle
-        $this->assertLessThanOrEqual(2000, $c['places_units']);   // still inside the free plan
-        $this->assertSame(14, $c['traffic_days']);                // 80% of 2,000 traffic requests
-        $this->assertTrue($c['places_fits'] && $c['traffic_fits']);
-
-        // A tiny traffic limit cannot cover 15,000 hoardings even in a year: flagged.
-        $this->assertFalse(ApiControl::autoCycle(array_merge($s, ['tomtom_traffic_daily_limit' => 50]), 15000)['traffic_fits']);
-
-        // Saved with Auto on, the hourly runs use the worked-out days, and the page explains them.
-        \Illuminate\Support\Facades\Cache::forget('api_control.active_hoardings');
-        ApiControl::save($this->defaults(['auto_cycle' => true, 'places_cache_days' => 99, 'traffic_refresh_days' => 99]));
-        $now = ApiControl::autoCycle(ApiControl::settings());
-        $this->assertSame($now['places_days'], (int) config('services.geoapify.cache_days'));
-        $this->assertSame($now['traffic_days'], (int) config('services.tomtom.traffic_refresh_days'));
-        $this->asAdmin()->get(route('media.insights.usage'))->assertOk()->assertSee('Auto is on')->assertSee('Auto refresh days');
-
-        // Auto off: the hand-set days apply again.
-        ApiControl::save($this->defaults(['auto_cycle' => false, 'places_cache_days' => 12]));
-        $this->assertSame(12, (int) config('services.geoapify.cache_days'));
-    }
-
-    public function test_auto_refreshes_at_most_once_a_week_on_the_free_plans(): void
-    {
-        $s = array_merge(ApiControl::settings(), ['places_provider' => 'geoapify', 'geoapify_places' => 20, 'geoapify_daily_limit' => 2500,
-            'tomtom_traffic_daily_limit' => 2000, 'tomtom_plan_daily_limit' => 2500, 'auto_min_days' => 7]);
-
-        // 4,601 hoardings would fit in 3 days (places) / 4 days (traffic), but Auto waits a week.
-        $now = ApiControl::autoCycle($s, 4601);
-        $this->assertSame(7, $now['places_days']);
-        $this->assertSame(7, $now['traffic_days']);
-        $this->assertSame(658, $now['places_per_day']);                 // 4,601 / 7, one credit each: far under 3,000 free
-        $this->assertTrue($now['places_fits'] && $now['traffic_fits']);
-
-        // Many hoardings: the free limits need more than a week, so the cycle grows by itself.
-        $big = ApiControl::autoCycle($s, 20000);
-        $this->assertSame(11, $big['places_days']);
-        $this->assertSame(14, $big['traffic_days']);
-        $this->assertLessThanOrEqual(2000, $big['places_units']);
-
-        // Saved from the page: every 10 days instead.
-        $this->asAdmin()->post(route('media.insights.usage.save'), $this->defaults(['auto_cycle' => 1, 'auto_min_days' => 10, 'geoapify_places' => 20]))
-            ->assertRedirect();
-        $this->assertSame(10, ApiControl::settings()['auto_min_days']);
-        $this->assertGreaterThanOrEqual(10, (int) config('services.geoapify.cache_days'));
     }
 
     public function test_run_times_are_set_from_super_admin(): void

@@ -149,7 +149,6 @@ class InsightsUsageController extends Controller
             'tomtom_plan_daily_limit'    => "required|integer|min:0|max:$max",
             'places_cache_days'          => 'required|integer|min:1|max:365',
             'traffic_refresh_days'       => 'required|integer|min:1|max:365',
-            'auto_min_days'              => 'nullable|integer|min:1|max:90',
             'run_places_every'           => 'nullable|in:' . implode(',', array_keys(ApiControl::RUN_EVERY)),
             'run_traffic_every'          => 'nullable|in:' . implode(',', array_keys(ApiControl::RUN_EVERY)),
             'run_from_hour'              => 'nullable|integer|min:0|max:23',
@@ -162,21 +161,22 @@ class InsightsUsageController extends Controller
             'geoapify_daily_limit' => 'Geoapify daily limit', 'tomtom_daily_limit' => 'TomTom Places daily limit',
             'tomtom_traffic_daily_limit' => 'TomTom Traffic daily limit', 'tomtom_plan_daily_limit' => 'TomTom plan per day',
             'places_cache_days' => 'reuse places for', 'traffic_refresh_days' => 'refresh traffic every',
-            'auto_min_days' => 'refresh at most every',
         ]);
         foreach (['places', 'traffic'] as $k) {
             // The box shows today's automatic number when none is set; saving it unchanged keeps it automatic.
             $n = (int) ($data[$k . '_per_day'] ?? 0);
             $shownAuto = (int) $request->input($k . '_per_day_auto', -1); // -1 = a number was already set
-            $data[$k . '_per_day'] = ($n <= 0 || ($shownAuto > 0 && $n === $shownAuto)) ? 0 : $n;
+            // Equal to the automatic number for the days being saved → stays automatic, so it keeps following the hoardings.
+            $days = (int) $data[$k === 'places' ? 'places_cache_days' : 'traffic_refresh_days'];
+            $autoForDays = (int) ceil(ApiControl::activeHoardings() / max(1, $days));
+            $data[$k . '_per_day'] = ($n <= 0 || ($shownAuto > 0 && $n === $shownAuto) || $n === $autoForDays) ? 0 : $n;
         }
-        $data['auto_min_days'] = (int) ($data['auto_min_days'] ?? ApiControl::AUTO_MIN_DAYS);
         $data['run_places_every'] = 'daily'; // the places run is always once a day
         $data['run_traffic_every'] = 'daily'; // the traffic run is always once a day
         $data['fetch_on_view'] = false;       // the website never calls the providers
         $data['run_from_hour'] = (int) ($data['run_from_hour'] ?? 0);
         $data['run_to_hour'] = (int) ($data['run_to_hour'] ?? 24);
-        foreach (['geoapify_enabled', 'tomtom_enabled', 'tomtom_traffic_enabled', 'places_auto', 'traffic_auto', 'spread_evenly', 'auto_cycle'] as $k) {
+        foreach (['geoapify_enabled', 'tomtom_enabled', 'tomtom_traffic_enabled', 'places_auto', 'traffic_auto', 'spread_evenly'] as $k) {
             $data[$k] = $request->boolean($k);
         }
 

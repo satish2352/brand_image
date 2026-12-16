@@ -99,10 +99,13 @@
             $byKey = collect($cards)->keyBy('key');
             $pc = $byKey[$active];            // the service that gives nearby places
             $tc = $byKey['tomtom_traffic'];
-            $autoNow = \App\Support\ApiControl::autoCycle($settings);
-            // The days the hourly runs use: Auto's, or the hand-set ones when Auto is off.
-            $placesDays  = $settings['auto_cycle'] ? $autoNow['places_days'] : $settings['places_cache_days'];
-            $trafficDays = $settings['auto_cycle'] ? $autoNow['traffic_days'] : $settings['traffic_refresh_days'];
+            // The days entered under Limits & advanced settings decide the cycle and the hoardings per day.
+            $placesDays  = $settings['places_cache_days'];
+            $trafficDays = $settings['traffic_refresh_days'];
+            $placesPer   = \App\Support\ApiControl::perDay('places') ?? \App\Support\ApiControl::autoPerDay('places');
+            $trafficPer  = \App\Support\ApiControl::perDay('traffic') ?? \App\Support\ApiControl::autoPerDay('traffic');
+            $placesCost  = $settings['places_provider'] === 'geoapify' ? max(1, (int) ceil($settings['geoapify_places'] / 20)) : 1;
+            $placesLimit = $settings['places_provider'] === 'geoapify' ? $settings['geoapify_daily_limit'] : $settings['tomtom_daily_limit'];
             $lastHourly = \App\Models\ApiUsageLog::whereIn('source', ['scheduler', 'job'])->max('requested_at');
             $lastHourly = $lastHourly ? \Carbon\Carbon::parse($lastHourly) : null;
             $hourlyWanted = $settings['places_auto'] || $settings['traffic_auto'];
@@ -124,11 +127,11 @@
                 elseif (!$c['enabled']) { $issues[] = e($c['name']) . ' is switched off.'; }
                 elseif ($pctOf($c) >= 90) { $issues[] = e($c['name']) . ': ' . $pctOf($c) . '% of today\'s limit is used.'; }
             }
-            if (!$autoNow['traffic_fits'] || $trafficDays > 30) {
-                $issues[] = 'Traffic is refreshed only every <b>' . $trafficDays . ' days</b> because the TomTom Traffic daily limit is ' . number_format($settings['tomtom_traffic_daily_limit']) . '. Raise it to about 2,000 in <b>Controls → Limits &amp; advanced settings</b>.';
+            if ($trafficPer > $settings['tomtom_traffic_daily_limit']) {
+                $issues[] = 'Traffic needs <b>' . number_format($trafficPer) . '</b> hoardings a day, but the TomTom Traffic daily limit is ' . number_format($settings['tomtom_traffic_daily_limit']) . '. Raise the limit or the traffic days in <b>Controls → Limits &amp; advanced settings</b>.';
             }
-            if (!$autoNow['places_fits']) {
-                $issues[] = 'Too many hoardings for the places daily limit. Raise it, or ask for fewer places per hoarding.';
+            if ($placesPer * $placesCost > $placesLimit) {
+                $issues[] = 'Places need <b>' . number_format($placesPer * $placesCost) . '</b> ' . ($placesCost > 1 || $settings['places_provider'] === 'geoapify' ? 'credits' : 'requests') . ' a day, but the daily limit is ' . number_format($placesLimit) . '. Raise the limit or the places days, or ask for fewer places per hoarding.';
             }
         @endphp
         <div class="am-card">
@@ -145,13 +148,13 @@
                         <h6><i class="mdi mdi-map-marker-radius" style="color:{{ $svcColour[$active] }}"></i> Nearby places</h6>
                         <p><b>{{ number_format($pc['used']) }}</b> of {{ number_format($pc['limit']) }} {{ $active === 'geoapify' ? 'credits' : 'requests' }} used today ({{ $pc['name'] }}).</p>
                         <div class="am-bar"><i style="width:{{ $pctOf($pc) }}%;background:{{ $pctOf($pc) >= 90 ? '#DC2626' : $svcColour[$active] }}"></i></div>
-                        <p class="am-muted"><b style="color:#111827">{{ number_format($coverage['places']) }}</b> of {{ number_format($coverage['media']) }} hoardings have places. Each is refreshed every <b style="color:#111827">{{ $placesDays }} {{ \Illuminate\Support\Str::plural('day', $placesDays) }}</b>{{ $settings['auto_cycle'] ? ' (Auto)' : '' }}.</p>
+                        <p class="am-muted"><b style="color:#111827">{{ number_format($coverage['places']) }}</b> of {{ number_format($coverage['media']) }} hoardings have places. Each is refreshed every <b style="color:#111827">{{ $placesDays }} {{ \Illuminate\Support\Str::plural('day', $placesDays) }}</b>.</p>
                     </div>
                     <div class="am-tile">
                         <h6><i class="mdi mdi-car" style="color:{{ $svcColour['tomtom_traffic'] }}"></i> Traffic</h6>
                         <p><b>{{ number_format($tc['used']) }}</b> of {{ number_format($tc['limit']) }} requests used today (TomTom).</p>
                         <div class="am-bar"><i style="width:{{ $pctOf($tc) }}%;background:{{ $pctOf($tc) >= 90 ? '#DC2626' : $svcColour['tomtom_traffic'] }}"></i></div>
-                        <p class="am-muted"><b style="color:#111827">{{ number_format($coverage['traffic']) }}</b> of {{ number_format($coverage['media']) }} hoardings have traffic. Each is refreshed every <b style="color:#111827">{{ $trafficDays }} {{ \Illuminate\Support\Str::plural('day', $trafficDays) }}</b>{{ $settings['auto_cycle'] ? ' (Auto)' : '' }}.</p>
+                        <p class="am-muted"><b style="color:#111827">{{ number_format($coverage['traffic']) }}</b> of {{ number_format($coverage['media']) }} hoardings have traffic. Each is refreshed every <b style="color:#111827">{{ $trafficDays }} {{ \Illuminate\Support\Str::plural('day', $trafficDays) }}</b>.</p>
                     </div>
                     <div class="am-tile">
                         <h6><i class="mdi mdi-clock-outline" style="color:#0F766E"></i> Automatic updates</h6>
@@ -168,7 +171,7 @@
                                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="navigator.clipboard.writeText(document.getElementById('amCron').innerText);this.innerText='Copied'">Copy</button>
                             </div>
                         @endif
-                        <p class="am-muted">Each day it fetches about <b style="color:#111827">{{ number_format($autoNow['places_per_day']) }}</b> hoardings for places and <b style="color:#111827">{{ number_format($autoNow['traffic_per_day']) }}</b> for traffic, keeping 20% of each limit free for Run now and Refresh Insights.</p>
+                        <p class="am-muted">Each day it fetches about <b style="color:#111827">{{ number_format($placesPer) }}</b> hoardings for places and <b style="color:#111827">{{ number_format($trafficPer) }}</b> for traffic, so each hoarding is refreshed about every {{ $placesDays }} / {{ $trafficDays }} days.</p>
                     </div>
                 </div>
             </div>
@@ -324,7 +327,6 @@
                                     ['places_auto', 'Daily places run', 'Fetches places for due hoardings once a day.'],
                                     ['traffic_auto', 'Daily traffic run', 'Fetches traffic for due hoardings once a day.'],
                                     ['spread_evenly', 'Spread evenly over the cycle', 'Each daily run fetches about hoardings ÷ refresh days, not everything at once.'],
-                                    ['auto_cycle', 'Auto refresh days', 'Refreshes each hoarding once a week (or the days set under Limits & advanced settings), and less often by itself when there are too many hoardings for the free limits.'],
                                 ] as [$k, $t, $help])
                                     <div class="am-row">
                                         <div><strong>{{ $t }}</strong><div class="am-muted">{{ $help }}</div></div>
@@ -401,22 +403,22 @@
                                     ['tomtom_traffic_daily_limit', 'TomTom Traffic', 'Free plan: 2,500 (shared)'],
                                     ['tomtom_plan_daily_limit', 'TomTom plan, both together', 'Free plan: 2,500'],
                                 ] as [$k, $t, $help])
+                                    @if ($k === 'tomtom_daily_limit' && $settings['places_provider'] === 'geoapify')
+                                        {{-- Not used while places come from Geoapify; kept as is. --}}
+                                        <input type="hidden" name="{{ $k }}" value="{{ old($k, $settings[$k]) }}">
+                                        @continue
+                                    @endif
                                     <div class="am-limit">
                                         <label for="{{ $k }}" style="margin:0;font-size:13px;color:#111827">{{ $t }}@if ($help)<div class="am-muted" style="font-size:11px">{{ $help }}</div>@endif</label>
                                         <input id="{{ $k }}" name="{{ $k }}" type="number" min="0" class="form-control" value="{{ old($k, $settings[$k]) }}" required>
                                     </div>
                                 @endforeach
-                                <span class="am-label mt-2">Reuse saved data</span>
-                                <div class="am-limit"><label for="amd" style="margin:0;font-size:13px;color:#111827">Auto: refresh at most every (days)
-                                    <div class="am-muted" style="font-size:11px">7 = once a week. Auto makes it longer by itself when there are too many hoardings for the free limits.</div></label>
-                                    <input id="amd" name="auto_min_days" type="number" min="1" max="90" class="form-control" value="{{ old('auto_min_days', $settings['auto_min_days']) }}" required></div>
-                                @if ($settings['auto_cycle'])
-                                    <div class="am-muted" style="font-size:12px;margin-bottom:6px">Auto is on: the hoardings per day still follow the two below; Auto only decides when saved data is due again.</div>
-                                @endif
+                                <span class="am-label mt-2">Refresh cycle</span>
+                                <div class="am-muted" style="font-size:12px;margin-bottom:6px">Each hoarding is refreshed once in these days; hoardings per day = active hoardings ÷ days.</div>
                                 <div class="am-limit"><label for="pcd" style="margin:0;font-size:13px;color:#111827">Places, for (days)</label>
-                                    <input id="pcd" name="places_cache_days" type="number" min="1" max="365" class="form-control" value="{{ old('places_cache_days', $settings['places_cache_days']) }}" required @if ($settings['auto_cycle']) title="Used when Auto is off" @endif></div>
+                                    <input id="pcd" name="places_cache_days" type="number" min="1" max="365" class="form-control" value="{{ old('places_cache_days', $settings['places_cache_days']) }}" required></div>
                                 <div class="am-limit"><label for="trd" style="margin:0;font-size:13px;color:#111827">Traffic, refresh every (days)</label>
-                                    <input id="trd" name="traffic_refresh_days" type="number" min="1" max="365" class="form-control" value="{{ old('traffic_refresh_days', $settings['traffic_refresh_days']) }}" required @if ($settings['auto_cycle']) title="Used when Auto is off" @endif></div>
+                                    <input id="trd" name="traffic_refresh_days" type="number" min="1" max="365" class="form-control" value="{{ old('traffic_refresh_days', $settings['traffic_refresh_days']) }}" required></div>
                                     </div>
                                 </details>
                             </div>
