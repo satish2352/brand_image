@@ -2,6 +2,7 @@
 
 namespace App\Http\Services\Insights;
 
+use App\Models\HoardingTrafficData;
 use App\Models\MediaInsight;
 use App\Models\MediaInsightHistory;
 use App\Models\MediaInsightOverride;
@@ -162,6 +163,7 @@ class InsightOverrideService
 
         return [
             'calculated' => $this->calculated($mediaId),
+            'dates'      => $this->dates($mediaId),
             'manual'     => $this->manual($o),
             'updated'    => $o ? ['at' => $o->updated_at?->format('d M Y, h:i A'), 'by' => $o->updated_by_name] : null,
             'history'    => $this->history($mediaId),
@@ -171,6 +173,36 @@ class InsightOverrideService
                 'fits'           => self::FITS,
                 'sectors'        => MediaScoringService::SECTOR_LABELS,
             ],
+        ];
+    }
+
+    /**
+     * When each calculated value was last updated and when it expires, i.e.
+     * when the daily run fetches it again:
+     *  - traffic: TomTom Traffic, kept services.tomtom.traffic_refresh_days;
+     *  - premium / audience / recommendations: nearby places (Geoapify /
+     *    TomTom), kept until places_expires_at (the provider's cache days);
+     *  - visibility: the media's own details, no expiry (recalculated when
+     *    the media is edited).
+     */
+    public function dates(int $mediaId): array
+    {
+        $fmt = fn ($d) => $d?->format('d M Y');
+        $insight = MediaInsight::where('media_id', $mediaId)->first();
+        $traffic = HoardingTrafficData::where('media_id', $mediaId)->first();
+        $trafficAt = $traffic?->traffic_updated_at;
+        $places = ['updated' => $fmt($insight?->places_fetched_at), 'expires' => $fmt($insight?->places_expires_at),
+            'expired' => (bool) $insight?->places_expires_at?->isPast()];
+
+        return [
+            'traffic' => ['updated' => $fmt($trafficAt),
+                'expires' => $fmt($trafficAt?->copy()->addDays(max(1, (int) config('services.tomtom.traffic_refresh_days', 15)))),
+                'expired' => (bool) $trafficAt?->copy()->addDays(max(1, (int) config('services.tomtom.traffic_refresh_days', 15)))->isPast()],
+            'visibility'      => ['updated' => $fmt($insight?->calculated_at), 'expires' => null, 'expired' => false,
+                'note' => 'No expiry: recalculated when the media details change'],
+            'premium'         => $places,
+            'audience'        => $places,
+            'recommendations' => $places,
         ];
     }
 

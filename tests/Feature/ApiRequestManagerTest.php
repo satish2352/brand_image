@@ -467,7 +467,9 @@ class ApiRequestManagerTest extends TestCase
         $this->asAdmin()->get(route('media.list'))->assertOk()->assertSee('AI Insights')->assertSee('iv-open', false);
 
         $this->asAdmin()->getJson(route('media.insight-values', $enc))->assertOk()
-            ->assertJsonStructure(['ok', 'media', 'calculated' => ['traffic', 'visibility', 'premium', 'audience', 'recommendations'], 'manual', 'history', 'options']);
+            ->assertJsonStructure(['ok', 'media', 'calculated' => ['traffic', 'visibility', 'premium', 'audience', 'recommendations'],
+                'dates' => ['traffic' => ['updated', 'expires'], 'visibility' => ['updated', 'expires'], 'premium' => ['updated', 'expires']],
+                'manual', 'history', 'options']);
 
         // Audience shares must add up to 100.
         $this->asAdmin()->postJson(route('media.insight-values.save', $enc), ['audience' => ['Students' => 60, 'Corporate' => 30]])
@@ -521,5 +523,11 @@ class ApiRequestManagerTest extends TestCase
         $this->assertSame('auto', $h->kind);
         $this->assertSame('tomtom_traffic', $h->source);
         $this->assertSame(['tomtom_traffic', 'tomtom_traffic'], [$h->old_source, $h->new_source]);
+
+        // The modal shows when the traffic value was updated and when it expires.
+        $dates = app(\App\Http\Services\Insights\InsightOverrideService::class)->dates($this->media->id)['traffic'];
+        $this->assertSame(now()->format('d M Y'), $dates['updated']);
+        $this->assertSame(now()->addDays((int) config('services.tomtom.traffic_refresh_days', 15))->format('d M Y'), $dates['expires']);
+        $this->assertFalse($dates['expired']);
     }
 }

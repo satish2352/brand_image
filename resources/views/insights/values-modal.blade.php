@@ -51,6 +51,9 @@
     .iv-kind { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 10px; white-space: nowrap; }
     .iv-kind.auto { background: #DBEAFE; color: #1E40AF; } .iv-kind.manual { background: #FFEDD5; color: #9A3412; }
     .iv-old { color: #64748B; text-decoration: line-through; }
+    .iv-dates { display: block; margin-top: 6px; font-size: 12px; color: #475569; line-height: 1.5; }
+    .iv-dates b { font-weight: 600; color: #334155; }
+    .iv-dates .iv-exp { color: #B91C1C; font-weight: 600; }
     .iv-src { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 10px; margin-left: 6px; text-decoration: none; vertical-align: 1px; }
     .iv-src.api { background: #DBEAFE; color: #1E40AF; } .iv-src.man { background: #FFEDD5; color: #9A3412; } .iv-src.calc { background: #F1F5F9; color: #334155; }
     .iv-pn { font-size: 11px; color: #64748B; text-transform: uppercase; letter-spacing: .03em; margin-right: 4px; }
@@ -134,7 +137,17 @@
     function say(text, cls) { msg.textContent = text || ''; msg.className = 'iv-msg ' + (cls || ''); }
     function src(s) { if (!s) return ''; var c = s === 'Manual' ? 'man' : (s === 'Calculated' ? 'calc' : 'api'); return '<span class="iv-src ' + c + '">' + esc(s) + '</span>'; }
 
+    function when(f) {
+        var t = (d0.dates || {})[f];
+        if (!t || !t.updated) return '<span class="iv-dates">Not fetched yet</span>';
+        return '<span class="iv-dates"><b>Updated:</b> ' + esc(t.updated) + '<br>' +
+            (t.expires ? '<b>Expires:</b> <span class="' + (t.expired ? 'iv-exp' : '') + '">' + esc(t.expires) + (t.expired ? ' (expired, refreshes in the next daily run)' : '') + '</span>'
+                : '<b>Expires:</b> ' + esc(t.note || 'No expiry')) + '</span>';
+    }
+    var d0 = {};
+
     function render(d) {
+        d0 = d;
         var c = d.calculated, m = d.manual, o = d.options, set = function (v) { return v != null ? '<span class="iv-tag">Manual</span>' : ''; };
         var trafficOpts = '<option value="">Calculated value (default)</option>' + o.traffic_levels.map(function (l) {
             return '<option' + (m.traffic === l ? ' selected' : '') + '>' + esc(l) + '</option>'; }).join('');
@@ -157,11 +170,11 @@
             '<div class="iv-help">The <b>calculated</b> value comes from Geoapify / TomTom data and the scoring rules. Enter a <b>manual</b> value to show it on the website instead; leave it empty to keep the calculated one.' +
             (d.updated ? '<br>Last manual change: ' + esc(d.updated.at) + ' by ' + esc(d.updated.by) + '.' : '') + '</div>' +
             '<table class="iv-table"><thead><tr><th style="width:24%">Value</th><th style="width:26%">Calculated</th><th>Manual (shown on website)</th></tr></thead><tbody>' +
-            '<tr><td>Estimated Daily Traffic' + set(m.traffic) + '</td><td class="iv-calc">' + esc(c.traffic || '—') + '</td><td><select class="iv-in" name="traffic">' + trafficOpts + '</select></td></tr>' +
-            '<tr><td>Visibility Score' + set(m.visibility) + '</td><td class="iv-calc">' + num(c.visibility) + '</td><td>' + score('visibility') + '</td></tr>' +
-            '<tr><td>Premium Location Rating' + set(m.premium) + '</td><td class="iv-calc">' + num(c.premium) + '</td><td>' + score('premium') + '</td></tr>' +
-            '<tr><td>Audience Type' + set(m.audience) + '<br><small style="color:#475569">Shares must add up to 100%</small></td><td class="iv-calc">' + map(c.audience, true) + '</td><td><div class="iv-grid">' + audience + '</div></td></tr>' +
-            '<tr><td>AI-Based Recommendations' + set(m.recommendations) + '</td><td class="iv-calc">' + map(c.recommendations, false) + '</td><td><div class="iv-grid">' + recs + '</div></td></tr>' +
+            '<tr><td>Estimated Daily Traffic' + set(m.traffic) + '</td><td class="iv-calc">' + esc(c.traffic || '—') + when('traffic') + '</td><td><select class="iv-in" name="traffic">' + trafficOpts + '</select></td></tr>' +
+            '<tr><td>Visibility Score' + set(m.visibility) + '</td><td class="iv-calc">' + num(c.visibility) + when('visibility') + '</td><td>' + score('visibility') + '</td></tr>' +
+            '<tr><td>Premium Location Rating' + set(m.premium) + '</td><td class="iv-calc">' + num(c.premium) + when('premium') + '</td><td>' + score('premium') + '</td></tr>' +
+            '<tr><td>Audience Type' + set(m.audience) + '<br><small style="color:#475569">Shares must add up to 100%</small></td><td class="iv-calc">' + map(c.audience, true) + when('audience') + '</td><td><div class="iv-grid">' + audience + '</div></td></tr>' +
+            '<tr><td>AI-Based Recommendations' + set(m.recommendations) + '</td><td class="iv-calc">' + map(c.recommendations, false) + when('recommendations') + '</td><td><div class="iv-grid">' + recs + '</div></td></tr>' +
             '</tbody></table>' +
             '<div class="iv-h4">Value history <small style="font-weight:400;color:#475569">previous → new, from each API refresh and manual edit</small></div>' +
             '<div class="iv-hist"><table class="iv-table"><thead><tr><th>When</th><th>Value</th><th>Previous → New</th><th>Changed by</th></tr></thead><tbody>' + hist + '</tbody></table></div>';
