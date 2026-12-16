@@ -155,24 +155,20 @@ class InsightsUsageController extends Controller
             'run_from_hour'              => 'nullable|integer|min:0|max:23',
             'run_to_hour'                => 'nullable|integer|min:1|max:24',
             'geoapify_places'            => 'required|integer|in:' . implode(',', ApiControl::PLACES_CHOICES),
-            'places_min_per_day'         => 'nullable|integer|min:0|max:3000',
-            'places_max_per_day'         => 'nullable|integer|min:0|max:3000',
-            'traffic_min_per_day'        => 'nullable|integer|min:0|max:2500',
-            'traffic_max_per_day'        => 'nullable|integer|min:0|max:2500',
+            'places_per_day'             => 'nullable|integer|min:0|max:3000',
+            'traffic_per_day'            => 'nullable|integer|min:0|max:2500',
         ], [], [
-            'places_min_per_day' => 'places minimum per day', 'places_max_per_day' => 'places maximum per day',
-            'traffic_min_per_day' => 'traffic minimum per day', 'traffic_max_per_day' => 'traffic maximum per day',
+            'places_per_day' => 'places hoardings per day', 'traffic_per_day' => 'traffic hoardings per day',
             'geoapify_daily_limit' => 'Geoapify daily limit', 'tomtom_daily_limit' => 'TomTom Places daily limit',
             'tomtom_traffic_daily_limit' => 'TomTom Traffic daily limit', 'tomtom_plan_daily_limit' => 'TomTom plan per day',
             'places_cache_days' => 'reuse places for', 'traffic_refresh_days' => 'refresh traffic every',
             'auto_min_days' => 'refresh at most every',
         ]);
         foreach (['places', 'traffic'] as $k) {
-            $data[$k . '_min_per_day'] = (int) ($data[$k . '_min_per_day'] ?? 0);
-            $data[$k . '_max_per_day'] = (int) ($data[$k . '_max_per_day'] ?? 0);
-            if ($data[$k . '_max_per_day'] && $data[$k . '_min_per_day'] > $data[$k . '_max_per_day']) {
-                return back()->withInput()->withErrors([$k . '_max_per_day' => ucfirst($k) . ': the maximum per day must be at least the minimum.']);
-            }
+            // The box shows today's automatic number when none is set; saving it unchanged keeps it automatic.
+            $n = (int) ($data[$k . '_per_day'] ?? 0);
+            $shownAuto = (int) $request->input($k . '_per_day_auto', -1); // -1 = a number was already set
+            $data[$k . '_per_day'] = ($n <= 0 || ($shownAuto > 0 && $n === $shownAuto)) ? 0 : $n;
         }
         $data['auto_min_days'] = (int) ($data['auto_min_days'] ?? ApiControl::AUTO_MIN_DAYS);
         $data['run_places_every'] = 'daily'; // the places run is always once a day

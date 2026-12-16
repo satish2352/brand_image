@@ -397,7 +397,10 @@ class VendorInventoryModuleTest extends TestCase
         $this->assertTrue(VendorActivityLog::where('vendor_id', $this->vendor->id)->where('action', 'Photos Shared with User')->latest('id')->first()?->details !== null);
 
         // Shared photos can be shared again, with anyone: the button stays, the recipient can be changed.
-        $this->asAdmin()->get($board)->assertSee('Share Again');
+        // After the first share the boxes start empty, so the last recipient isn't re-sent by mistake.
+        $this->asAdmin()->get($board)->assertSee('Share Again')
+            ->assertSee('name="to_mobile" class="vp-input" value=""', false)->assertSee('name="to_email" class="vp-input" value=""', false)
+            ->assertSee('Already shared once, so the boxes start empty');
         $this->asAdmin()->post(route('admin.vendor.operations.share', $op->id), ['stage' => 'monitoring', 'photo_date' => $day, 'channel' => 'email', 'to_email' => 'agency@example.test'])
             ->assertSessionHas('success');
         Mail::assertSent(OperationPhotosMail::class, fn ($m) => $m->hasTo('agency@example.test'));
@@ -709,9 +712,40 @@ class VendorInventoryModuleTest extends TestCase
         $this->asAdmin()->get(route('admin.vendor.operations'))->assertOk();
         $this->assertSame(1, MediaOperation::where('media_id', $media->id)->count());
 
-        // The vendor sees it too (read-only).
+        // The vendor sees it too.
         $this->flushSession();
         $this->asVendor()->get(route('vendor.operations', ['stage' => 'monitoring']))->assertOk()->assertSee('Booking #' . $bookedId);
+
+        // The vendor's own "Save & Move On" (no user, so no channel is sent) works too:
+        // it used to fail with "The channel field is required."
+        $day = now()->toDateString();
+        foreach (['newspaper', 'long', 'close'] as $shot) {
+            $this->asVendor()->post(route('vendor.operations.photo', $op->id), [
+                'stage' => 'monitoring', 'photo_date' => $day, 'shot_type' => $shot,
+                'photo' => UploadedFile::fake()->image($shot . '.jpg', 600, 1200),
+            ])->assertRedirect();
+        }
+        $this->asVendor()->post(route('vendor.operations.share', $op->id), ['stage' => 'monitoring', 'photo_date' => $day])
+            ->assertSessionHasNoErrors()->assertSessionHas('success', fn ($m) => str_contains($m, 'moved on'));
+        Mail::assertNotSent(OperationPhotosMail::class);
+
+        // The PPT shows each shot with its title.
+        $res = $this->asVendor()->get(route('vendor.operations.ppt', $op->id))->assertOk();
+        $file = $res->baseResponse instanceof \Symfony\Component\HttpFoundation\BinaryFileResponse ? $res->baseResponse->getFile()->getPathname() : null;
+        if ($file && class_exists(\ZipArchive::class)) {
+            $zip = new \ZipArchive();
+            $zip->open($file);
+            $xml = '';
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                if (str_starts_with($zip->getNameIndex($i), 'ppt/slides/slide')) {
+                    $xml .= $zip->getFromIndex($i);
+                }
+            }
+            $zip->close();
+            foreach (['NEWSPAPER SHOT', 'LONG SHOT', 'CLOSE SHOT'] as $title) {
+                $this->assertStringContainsString($title, $xml);
+            }
+        }
     }
 
     public function test_vendor_website_requires_otp_and_shows_only_live_media(): void

@@ -33,6 +33,10 @@
         .vs-brand { display: flex; align-items: center; gap: 14px; text-decoration: none; color: #0F172A; }
         .vs-mono { width: 52px; height: 52px; border-radius: 12px; background: #F97316; color: #0F172A; display: grid; place-items: center; font-weight: 800; font-size: 19px; overflow: hidden; flex: none; }
         .vs-mono img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+        /* The vendor's own logo: a larger white card with a soft frame so it stands out. */
+        .vs-mono.vs-has-logo { width: 168px; height: 72px; padding: 6px 10px; background: #fff; border: 1px solid #E5E7EB;
+            border-radius: 14px; box-shadow: 0 6px 18px rgba(15,23,42,.10); }
+        @media (max-width: 900px) { .vs-mono.vs-has-logo { width: 120px; height: 54px; padding: 4px 8px; } }
         .vs-name { font-size: 21px; font-weight: 800; }
         .vs-sub { font-size: 13px; color: #475569; }
         .vs-nav { display: flex; gap: 14px; align-items: center; }
@@ -88,8 +92,8 @@
             {{-- Left: the vendor. Right: page links. "Powered by Brand Adda" sits in the footer. --}}
             <div class="vs-brandbar">
             <a href="{{ route('vendor-site.show', $vendor->slug) }}" class="vs-brand">
-                <span class="vs-mono">
-                    @if ($vendor->logo_url)<img src="{{ $vendor->logo_url }}" alt="">@else{{ $vendor->initials }}@endif
+                <span class="vs-mono @if ($vendor->logo_url) vs-has-logo @endif">
+                    @if ($vendor->logo_url)<img src="{{ $vendor->logo_url }}" alt="{{ $vendor->display_name }} logo">@else{{ $vendor->initials }}@endif
                 </span>
                 <span>
                     <span class="vs-name" style="display:block">{{ $vendor->display_name }}</span>

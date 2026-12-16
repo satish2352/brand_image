@@ -390,9 +390,11 @@ class VendorOperationsService
             foreach ($byDate as $dateKey => $set) {
                 $paths = [];
                 $taken = null; // Installation / Completion: the day the photos were uploaded
+                $captions = [];
                 foreach ($shots as $shot) {
                     if (isset($set[$shot]) && Storage::disk('public')->exists($set[$shot]->file)) {
                         $paths[] = Storage::disk('public')->path($set[$shot]->file);
+                        $captions[] = MediaOperationPhoto::SHOTS[$shot];
                         $at = $set[$shot]->created_at; // upload day (not touched by sharing)
                         $taken = $at && (!$taken || $at->gt($taken)) ? $at : $taken;
                     }
@@ -403,6 +405,7 @@ class VendorOperationsService
                     $out[] = [
                         'label' => $label . ($day ? ' · ' . $day->format('d M Y') : ''),
                         'paths' => $paths,
+                        'captions' => $captions, // "Newspaper Shot", "Long Shot", "Close Shot", same order as paths
                     ];
                 }
             }

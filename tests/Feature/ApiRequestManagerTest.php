@@ -82,7 +82,7 @@ class ApiRequestManagerTest extends TestCase
             'geoapify_daily_limit' => 3000, 'tomtom_daily_limit' => 2000, 'tomtom_traffic_daily_limit' => 2000, 'tomtom_plan_daily_limit' => 2500,
             'places_auto' => true, 'traffic_auto' => true, 'fetch_on_view' => true, 'places_cache_days' => 8, 'traffic_refresh_days' => 8,
             'geoapify_places' => 60, 'spread_evenly' => true, 'auto_cycle' => false, // these tests set the days by hand
-            'places_min_per_day' => 0, 'places_max_per_day' => 0, 'traffic_min_per_day' => 0, 'traffic_max_per_day' => 0,
+            'places_per_day' => 0, 'traffic_per_day' => 0,
         ], $over);
     }
 
@@ -141,40 +141,39 @@ class ApiRequestManagerTest extends TestCase
             ->assertSessionHasErrors(['places_provider', 'geoapify_daily_limit']);
     }
 
-    public function test_hoardings_per_day_follow_the_hoarding_count_within_the_set_range(): void
+    public function test_hoardings_per_day_are_automatic_or_set_by_admin(): void
     {
-        config(['services.tomtom.traffic_refresh_days' => 7, 'services.geoapify.cache_days' => 7, 'services.api_control.spread_evenly' => true]);
-        $auto = (int) ceil(ApiControl::activeHoardings() / 7 * 1.1);   // worked out from today's hoardings
+        config(['services.tomtom.traffic_refresh_days' => 7, 'services.geoapify.cache_days' => 7, 'services.api_control.spread_evenly' => true,
+            'services.api_control.per_day' => ['places' => 0, 'traffic' => 0]]);
+        $auto = (int) ceil(ApiControl::activeHoardings() / 7 * 1.1);
+        $this->assertSame($auto, ApiControl::perDay('traffic'));          // nothing set: follows the hoardings
 
-        config(['services.api_control.per_day' => []]);
-        $this->assertSame($auto, ApiControl::perDay('traffic'));          // no range: follows the count
+        // One more active hoarding changes it by itself.
+        MediaManagement::forceCreate(array_merge($this->media->getAttributes(), ['id' => null, 'hoarding_code' => 'HDAPI' . random_int(10000, 99999)]));
+        config(['services.tomtom.traffic_refresh_days' => 1]);
+        $this->assertSame(ApiControl::activeHoardings() + (int) ceil(ApiControl::activeHoardings() * 0.1), ApiControl::perDay('traffic'));
 
-        config(['services.api_control.per_day.traffic' => ['min' => 0, 'max' => max(1, $auto - 1)]]);
-        $this->assertSame(max(1, $auto - 1), ApiControl::perDay('traffic'));   // capped at the maximum
-
-        config(['services.api_control.per_day.traffic' => ['min' => $auto + 50, 'max' => 0]]);
-        $this->assertSame($auto + 50, ApiControl::perDay('traffic'));     // raised to the minimum
-
-        // One more active hoarding changes the number by itself: nothing is fixed.
-        config(['services.api_control.per_day' => [], 'services.tomtom.traffic_refresh_days' => 1]);
-        $before = ApiControl::perDay('traffic');
-        MediaManagement::forceCreate(array_merge($this->media->getAttributes(), ['id' => null,
-            'hoarding_code' => 'HDAPI' . random_int(10000, 99999)]));
-        $this->assertGreaterThan($before, ApiControl::perDay('traffic'));
-
-        // Saved from the page; minimum above maximum is refused.
         $form = ['places_provider' => 'geoapify', 'geoapify_daily_limit' => 3000, 'tomtom_daily_limit' => 0,
             'tomtom_traffic_daily_limit' => 2000, 'tomtom_plan_daily_limit' => 2500, 'places_cache_days' => 30,
             'traffic_refresh_days' => 7, 'geoapify_places' => 20];
-        $this->asAdmin()->post(route('media.insights.usage.save'), $form + ['places_min_per_day' => 200, 'places_max_per_day' => 300,
-            'traffic_min_per_day' => 200, 'traffic_max_per_day' => 300])->assertSessionHas('success');
-        $s = ApiControl::settings();
-        $this->assertSame([200, 300, 200, 300], [$s['places_min_per_day'], $s['places_max_per_day'], $s['traffic_min_per_day'], $s['traffic_max_per_day']]);
-        $this->assertGreaterThanOrEqual(200, ApiControl::perDay('places'));
-        $this->assertLessThanOrEqual(300, ApiControl::perDay('places'));
 
-        $this->asAdmin()->post(route('media.insights.usage.save'), $form + ['traffic_min_per_day' => 400, 'traffic_max_per_day' => 300])
-            ->assertSessionHasErrors('traffic_max_per_day');
+        // The page shows today's number in the box; saving it unchanged keeps it automatic.
+        $this->asAdmin()->get(route('media.insights.usage'))->assertOk()->assertSee('Hoardings updated per day')->assertSee('Automatic today');
+        $this->asAdmin()->post(route('media.insights.usage.save'), $form + ['traffic_per_day' => 725, 'traffic_per_day_auto' => 725])->assertSessionHas('success');
+        $this->assertSame(0, ApiControl::settings()['traffic_per_day']);
+
+        // A number typed by Super Admin is used as is, and can be changed again.
+        $this->asAdmin()->post(route('media.insights.usage.save'), $form + ['places_per_day' => 250, 'places_per_day_auto' => 725,
+            'traffic_per_day' => 300, 'traffic_per_day_auto' => 725])->assertSessionHas('success');
+        $this->assertSame([250, 300], [ApiControl::perDay('places'), ApiControl::perDay('traffic')]);
+        $this->asAdmin()->get(route('media.insights.usage'))->assertSee('value="250"', false)->assertSee('Set by you');
+
+        $this->asAdmin()->post(route('media.insights.usage.save'), $form + ['places_per_day' => 200, 'places_per_day_auto' => -1])->assertSessionHas('success');
+        $this->assertSame(200, ApiControl::perDay('places'));
+
+        // Cleared → automatic again.
+        $this->asAdmin()->post(route('media.insights.usage.save'), $form + ['places_per_day' => '', 'places_per_day_auto' => -1])->assertSessionHas('success');
+        $this->assertSame(0, ApiControl::settings()['places_per_day']);
     }
 
     public function test_switched_off_traffic_sends_nothing_and_is_logged(): void

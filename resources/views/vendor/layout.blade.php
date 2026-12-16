@@ -11,7 +11,8 @@
         ['Media Management', 'vendor.inventory', 'fa-solid fa-list', ['vendor.inventory', 'vendor.media.show', 'vendor.media.edit', 'vendor.media.create'], $vpMediaCount, 'total'],
         ['Availability', 'vendor.availability', 'fa-regular fa-calendar', ['vendor.availability']],
         ['Operations', 'vendor.operations', 'fa-solid fa-list-check', ['vendor.operations']],
-        ['Share Data to User', 'vendor.installation-photos', 'fa-solid fa-share-nodes', ['vendor.installation-photos']],
+        // Hidden for now (requirement unclear); the page still works at /vendor-panel/installation-photos.
+        // ['Share Data to User', 'vendor.installation-photos', 'fa-solid fa-share-nodes', ['vendor.installation-photos']],
         ['Bookings', 'vendor.bookings', 'fa-regular fa-clipboard', ['vendor.bookings']],
         ['Reports', 'vendor.reports.utilisation', 'fa-solid fa-chart-column', ['vendor.reports.utilisation']],
         ['Enquiries', 'vendor.enquiries', 'fa-regular fa-envelope', ['vendor.enquiries'], $vpNewEnquiries],

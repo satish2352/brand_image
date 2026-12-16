@@ -205,7 +205,8 @@ class OperationsController extends Controller
         $data = $request->validate([
             'stage'      => 'required|in:installation,monitoring,end_date',
             'photo_date' => 'required_if:stage,monitoring|nullable|date',
-            'channel'    => 'required|in:email,whatsapp',
+            // No channel = "Save & Move On" (a booking with no user to share with).
+            'channel'    => 'nullable|in:email,whatsapp',
             'to_email'   => 'nullable|required_if:channel,email|email|max:255',
             'to_mobile'  => ['nullable', 'required_if:channel,whatsapp', 'regex:/^\+?[0-9 ()-]{10,18}$/'],
         ], [
@@ -213,8 +214,8 @@ class OperationsController extends Controller
             'to_mobile.required_if' => 'Enter the mobile number to WhatsApp the photos to.',
             'to_mobile.regex'       => 'Enter a valid mobile number.',
         ]);
-        $channel = $data['channel'];
-        $to      = $channel === 'whatsapp' ? $data['to_mobile'] : $data['to_email'];
+        $channel = $data['channel'] ?? 'email';
+        $to      = $channel === 'whatsapp' ? ($data['to_mobile'] ?? null) : ($data['to_email'] ?? null);
 
         try {
             $this->ops->share($vendor, $op, $data['stage'], $data['photo_date'] ?? null, $channel, $to);
@@ -226,12 +227,14 @@ class OperationsController extends Controller
         }
 
         $detail = $this->ops->detail($vendor->id, $op->id);
-        VendorAudit::vendorDid($vendor, 'Photos Shared with User', [
+        $sentTo = $to ?: ($channel === 'whatsapp' ? $detail->user_mobile : $detail->user_email);
+        $shared = (bool) $sentTo; // a booking with no user (vendor / admin booked dates) is only recorded
+        VendorAudit::vendorDid($vendor, $shared ? 'Photos Shared with User' : 'Photos Recorded', [
             'Booking number' => $detail->order_no,
             'Stage'          => VendorOperationsService::STAGE_LABELS[$data['stage']],
-            'Sent to'        => ($channel === 'whatsapp' ? 'WhatsApp ' : '') . $to,
+            'Sent to'        => $shared ? ($channel === 'whatsapp' ? 'WhatsApp ' : '') . $sentTo : 'No user to share with (saved and moved on)',
         ], $op->media, $op->order_id);
-        VendorAudit::notifyAdmin('photos_shared', 'Photos shared by ' . $vendor->vendor_name,
+        VendorAudit::notifyAdmin('photos_shared', ($shared ? 'Photos shared by ' : 'Photos saved by ') . $vendor->vendor_name,
             VendorOperationsService::STAGE_LABELS[$data['stage']] . ' · ' . $detail->order_no . ' · ' . $op->media->display_code,
             route('admin.vendor.operations', ['vendor_id' => $vendor->id, 'stage' => $op->fresh()->stage, 'op' => $op->id]), $vendor->id, $op->media_id);
 
@@ -242,8 +245,10 @@ class OperationsController extends Controller
             'tab'   => $data['stage'],
         ]))->withFragment('ops-photos')
             ->with('ops_focus', true)
-            ->with('success', $channel === 'whatsapp'
-                ? 'Photos marked as shared on WhatsApp with ' . $to . '. Send the message in the WhatsApp tab that opened.'
-                : 'Photos emailed to ' . $to . '.');
+            ->with('success', !$shared
+                ? 'Photos saved and the booking moved on (this booking has no user, so nothing was sent).'
+                : ($channel === 'whatsapp'
+                    ? 'Photos marked as shared on WhatsApp with ' . $sentTo . '. Send the message in the WhatsApp tab that opened.'
+                    : 'Photos emailed to ' . $sentTo . '.'));
     }
 }

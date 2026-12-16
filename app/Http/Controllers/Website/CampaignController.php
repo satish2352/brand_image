@@ -385,6 +385,7 @@ class CampaignController extends Controller
                 $item->media_title = trim(($base->media_title ?: $base->hoarding_code) . (!empty($s['booking']) ? ' – ' . $s['booking'] : ''));
                 $item->ppt_heading = $s['label']; // e.g. "Installation Photos · 28 Nov 2026", across the top of the slide
                 $item->ppt_paths   = $s['paths'];
+                $item->ppt_captions = $s['captions'] ?? [];
                 $item->ppt_brand   = $entry['brand'] ?? null;
                 $items->push($item);
             }
@@ -538,11 +539,13 @@ class CampaignController extends Controller
             $images = [];
 
             // Installation deck: the operation photos come first, as full paths.
-            foreach ($item->ppt_paths ?? [] as $path) {
+            $captions = [];
+            foreach ($item->ppt_paths ?? [] as $pi => $path) {
                 $prepared = $this->pptImageFromPath($path, $tempPaths);
 
                 if ($prepared !== null) {
                     $images[] = $prepared;
+                    $captions[] = $item->ppt_captions[$pi] ?? null;
                 }
 
                 if (count($images) === 4) {
@@ -564,7 +567,11 @@ class CampaignController extends Controller
                 }
             }
 
-            if ($images === []) {
+            if ($images !== [] && !empty($item->ppt_captions) && array_filter($captions)) {
+                // Operation photos: each shot in its own framed box with its title, the
+                // same boxes on every slide, so photos of any shape line up.
+                $this->pptTitledPhotos($slide, $images, $captions);
+            } elseif ($images === []) {
                 $placeholder = $slide->createRichTextShape()
                     ->setOffsetX(self::PPT_PIC_X)
                     ->setOffsetY(self::PPT_CONTENT_Y)
@@ -1499,6 +1506,58 @@ class CampaignController extends Controller
      *
      * @param array{path:string,width:int,height:int} $image
      */
+    /**
+     * Operation photos: the first shot large across the top, the other two side
+     * by side under it. Every shot sits in a framed box of fixed size with its
+     * title ("Newspaper Shot", "Long Shot", "Close Shot") in a strip above it,
+     * and is fitted and centred inside the box, so tall phone screenshots and
+     * wide photos line up the same on every slide.
+     */
+    private function pptTitledPhotos(\PhpOffice\PhpPresentation\Slide $slide, array $images, array $captions): void
+    {
+        $x = self::PPT_PIC_X;
+        $w = self::PPT_PIC_W;
+        $y = self::PPT_CONTENT_Y;
+        $bottom = self::PPT_CONTENT_Y + self::PPT_CONTENT_H;
+        $capH = 22;
+        $gap = 10;
+        $count = min(3, count($images));
+
+        $boxes = match ($count) {
+            1 => [[$x, $y, $w, $bottom - $y]],
+            2 => [[$x, $y, (int) floor(($w - $gap) / 2), $bottom - $y],
+                  [$x + (int) floor(($w - $gap) / 2) + $gap, $y, (int) floor(($w - $gap) / 2), $bottom - $y]],
+            default => (function () use ($x, $y, $w, $bottom, $gap) {
+                $topH = (int) round(($bottom - $y - $gap) * 0.56);
+                $half = (int) floor(($w - $gap) / 2);
+                $row2 = $y + $topH + $gap;
+
+                return [[$x, $y, $w, $topH], [$x, $row2, $half, $bottom - $row2], [$x + $half + $gap, $row2, $half, $bottom - $row2]];
+            })(),
+        };
+
+        foreach (array_slice(array_values($images), 0, $count) as $i => $image) {
+            [$bx, $by, $bw, $bh] = $boxes[$i];
+
+            // Title strip.
+            $cap = $slide->createRichTextShape()->setOffsetX($bx)->setOffsetY($by)->setWidth($bw)->setHeight($capH);
+            $cap->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF1E293B'));
+            $cap->setInsetLeft(8)->setInsetTop(3)->setInsetBottom(2);
+            $cap->getActiveParagraph()->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
+            $cap->createTextRun(mb_strtoupper((string) ($captions[$i] ?? ('Photo ' . ($i + 1)))))
+                ->getFont()->setSize(10)->setBold(true)->setColor(new Color('FFFFFFFF'));
+
+            // Frame, then the photo fitted and centred inside it.
+            $frame = $slide->createRichTextShape()->setOffsetX($bx)->setOffsetY($by + $capH)->setWidth($bw)->setHeight($bh - $capH);
+            $frame->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FFF1F5F9'));
+            $frame->getBorder()->setLineStyle(\PhpOffice\PhpPresentation\Style\Border::LINE_SINGLE)
+                ->setLineWidth(1)->setColor(new Color('FFCBD5E1'));
+
+            $pad = 6;
+            $this->pptPlaceImage($slide, $image, $bx + $pad, $by + $capH + $pad, $bw - 2 * $pad, $bh - $capH - 2 * $pad);
+        }
+    }
+
     private function pptPlaceImage(
         \PhpOffice\PhpPresentation\Slide $slide,
         array $image,

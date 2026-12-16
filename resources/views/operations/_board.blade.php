@@ -566,7 +566,7 @@
                                                             <div class="ops-share-row">
                                                                 <label for="wa-{{ $ps }}"><i class="fa-brands fa-whatsapp" style="color:#16A34A"></i> WhatsApp</label>
                                                                 <div class="ops-share-input">
-                                                                    <input id="wa-{{ $ps }}" type="tel" name="to_mobile" class="vp-input" value="{{ $selected->user_mobile }}" placeholder="Mobile number" inputmode="tel" autocomplete="off">
+                                                                    <input id="wa-{{ $ps }}" type="tel" name="to_mobile" class="vp-input" value="{{ $setShared ? '' : $selected->user_mobile }}" placeholder="Mobile number" inputmode="tel" autocomplete="off">
                                                                     <button type="submit" name="channel" value="whatsapp" data-wa-text="{{ $waText }}"
                                                                         data-confirm-tpl="Mark these photos as shared and open WhatsApp to send them to {to}?" data-field="to_mobile">Send</button>
                                                                 </div>
@@ -574,12 +574,14 @@
                                                             <div class="ops-share-row">
                                                                 <label for="em-{{ $ps }}"><i class="fa fa-envelope" style="color:#C2410C"></i> Email</label>
                                                                 <div class="ops-share-input">
-                                                                    <input id="em-{{ $ps }}" type="email" name="to_email" class="vp-input" value="{{ $selected->user_email }}" placeholder="Email address" autocomplete="off">
+                                                                    <input id="em-{{ $ps }}" type="email" name="to_email" class="vp-input" value="{{ $setShared ? '' : $selected->user_email }}" placeholder="Email address" autocomplete="off">
                                                                     <button type="submit" name="channel" value="email"
                                                                         data-confirm-tpl="Email these photos to {to}?" data-field="to_email">Send</button>
                                                                 </div>
                                                             </div>
-                                                            <p class="vp-muted" style="font-size:12px;margin:6px 2px 0">Change the number or email to share with someone else. You can share as many times as you need.</p>
+                                                            <p class="vp-muted" style="font-size:12px;margin:6px 2px 0">{{ $setShared
+                                                                ? 'Already shared once, so the boxes start empty. Enter the number or email to share these photos with.'
+                                                                : 'Filled in with the user\'s details. Change them to share with someone else.' }}</p>
                                                         </div>
                                                     </details>
                                                 </form>
