@@ -5,21 +5,22 @@ namespace App\Http\Controllers\Website;
 use App\Http\Controllers\Controller;
 use App\Http\Repository\Website\CartRepository;
 use App\Http\Repository\Website\OrderRepository;
+use App\Http\Services\Website\PaymentService;
 use Illuminate\Http\Request;
 use Razorpay\Api\Api;
+use Razorpay\Api\Errors\SignatureVerificationError;
 use App\Models\CartItem;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\DB;
 use App\Models\Order;
-use App\Models\MediaBookedDate;
-use App\Models\User;
 
 class CheckoutController extends Controller
 {
     public function __construct(
         private CartRepository $cartRepo,
-        private OrderRepository $orderRepo
+        private OrderRepository $orderRepo,
+        private PaymentService $payments
     ) {}
     public function index()
     {
@@ -288,25 +289,34 @@ class CheckoutController extends Controller
 
             $order = Order::where('payment_gateway_order_id', $razorpayOrderId)->first();
 
-            if ($order && $order->payment_status !== 'PAID') {
-                $order->update([
-                    'payment_status' => 'PAID',
-                    'payment_id'     => $paymentId,
+            if (!$order) {
+                Log::warning('No order for this Razorpay payment', [
+                    'razorpay_order_id' => $razorpayOrderId,
+                    'payment_id'        => $paymentId,
                 ]);
-
+            } elseif ($this->payments->confirmPaid($order->id, $paymentId)) {
+                // Same steps as success(), for a customer whose browser never came back.
                 Log::info('Order marked PAID', [
                     'order_id' => $order->id
                 ]);
             }
 
             return response()->json(['status' => 'success'], 200);
-        } catch (\Throwable $e) {
+        } catch (SignatureVerificationError $e) {
             Log::error('Razorpay Webhook Error', [
                 'message' => $e->getMessage(),
                 'payload' => $payload
             ]);
 
             return response()->json(['status' => 'error_logged'], 200);
+        } catch (\Throwable $e) {
+            Log::error('Razorpay Webhook Error', [
+                'message' => $e->getMessage(),
+                'payload' => $payload
+            ]);
+
+            // Nothing was saved. An error status makes Razorpay send the event again.
+            return response()->json(['status' => 'error_logged'], 500);
         }
     }
     public function pay()
@@ -371,74 +381,8 @@ class CheckoutController extends Controller
             return redirect()->route('cart.index')->with('error', 'Payment verification failed. Please contact support.');
         }
 
-        $orderId    = session('order_id');
-        $campaignId = session('campaign_id');
-        $userId     = auth()->guard('website')->id();
-
-        //  Mark order paid
-        \App\Models\Order::where('id', $orderId)->update([
-            'payment_status' => 'PAID',
-            'payment_id'     => $request->razorpay_payment_id,
-        ]);
-
-        $order = Order::with('items')->find($orderId);
-
-        //  Notify admins payment done
-        $admins = User::where('is_active', 1)->get();
-
-        foreach ($admins as $admin) {
-
-            foreach ($order->items as $item) {
-
-                \App\Models\Notification::create([
-                    'user_id'  => $admin->id,
-                    'order_id' => $order->id,
-                    'media_id' => $item->media_id,
-                    'is_read'  => 0,
-                ]);
-            }
-        }
-
-        //  Clear NORMAL cart items (VERY IMPORTANT)
-        \App\Models\CartItem::where('user_id', $userId)
-            ->where('cart_type', 'NORMAL')
-            ->where('status', 'ACTIVE')
-            ->update([
-                'status'     => 'ORDERED',
-                'is_active'  => 0,
-                'is_deleted' => 1,
-            ]);
-
-        /*
-            |--------------------------------------------------------------------------
-            | INSERT / UPDATE MEDIA BOOKED DATES
-            |--------------------------------------------------------------------------
-            */
-        foreach ($order->items as $item) {
-            MediaBookedDate::firstOrCreate(
-                [
-                    'media_id'  => $item->media_id,
-                    'from_date' => $item->from_date,
-                    'to_date'   => $item->to_date,
-                ],
-                [
-                    'is_active'  => 1,
-                    'is_deleted' => 0,
-                ]
-            );
-        }
-
-
-        //  2 Clear CAMPAIGN items if campaign order
-        if ($campaignId) {
-            \App\Models\CartItem::where('campaign_id', $campaignId)
-                ->where('cart_type', 'CAMPAIGN')
-                ->update([
-                    'status'     => 'ORDERED',
-                    'is_active'  => 0,
-                    'is_deleted' => 1,
-                ]);
-        }
+        // Does nothing if the webhook got here first.
+        $this->payments->confirmPaid((int) session('order_id'), $request->razorpay_payment_id);
 
         session()->forget([
             'order_id',

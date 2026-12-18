@@ -31,12 +31,12 @@
         [id] { scroll-margin-top: 100px; }
         .vs-head .vs-wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding-top: 14px; padding-bottom: 14px; }
         .vs-brand { display: flex; align-items: center; gap: 14px; text-decoration: none; color: #0F172A; }
-        .vs-mono { width: 52px; height: 52px; border-radius: 12px; background: #F97316; color: #0F172A; display: grid; place-items: center; font-weight: 800; font-size: 19px; overflow: hidden; flex: none; }
+        .vs-mono { width: 52px; height: 52px; border-radius: 12px; background: #F97316; color: #0F172A; display: grid; grid-template: 100% / 100%; place-items: center; font-weight: 800; font-size: 19px; overflow: hidden; flex: none; }
         .vs-mono img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
-        /* The vendor's own logo: a larger white card with a soft frame so it stands out. */
-        .vs-mono.vs-has-logo { width: 168px; height: 72px; padding: 6px 10px; background: #fff; border: 1px solid #E5E7EB;
-            border-radius: 14px; box-shadow: 0 6px 18px rgba(15,23,42,.10); }
-        @media (max-width: 900px) { .vs-mono.vs-has-logo { width: 120px; height: 54px; padding: 4px 8px; } }
+        /* The vendor's own logo in the header: no card, frame or shadow, and always shown whole. */
+        .vs-mono.vs-has-logo { display: block; width: auto; height: auto; background: none; border-radius: 0; }
+        .vs-mono.vs-has-logo img { display: block; width: auto; height: 48px; max-width: 140px; background: none; }
+        @media (max-width: 900px) { .vs-mono.vs-has-logo img { height: 40px; max-width: 110px; } }
         .vs-name { font-size: 21px; font-weight: 800; }
         .vs-sub { font-size: 13px; color: #475569; }
         .vs-nav { display: flex; gap: 14px; align-items: center; }
