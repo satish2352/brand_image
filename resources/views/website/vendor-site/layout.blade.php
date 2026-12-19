@@ -30,7 +30,7 @@
         .vs-head.is-scrolled { box-shadow: 0 8px 24px rgba(15,23,42,.08); }
         [id] { scroll-margin-top: 100px; }
         .vs-head .vs-wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; padding-top: 14px; padding-bottom: 14px; }
-        .vs-brand { display: flex; align-items: center; gap: 14px; text-decoration: none; color: #0F172A; }
+        .vs-brand { display: flex; align-items: center; gap: 14px; min-width: 0; text-decoration: none; color: #0F172A; }
         .vs-mono { width: 52px; height: 52px; border-radius: 12px; background: #F97316; color: #0F172A; display: grid; grid-template: 100% / 100%; place-items: center; font-weight: 800; font-size: 19px; overflow: hidden; flex: none; }
         .vs-mono img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
         /* The vendor's own logo in the header: no card, frame or shadow, and always shown whole. */
@@ -38,7 +38,14 @@
         .vs-mono.vs-has-logo img { display: block; width: auto; height: 48px; max-width: 140px; background: none; }
         @media (max-width: 900px) { .vs-mono.vs-has-logo img { height: 40px; max-width: 110px; } }
         .vs-name { font-size: 21px; font-weight: 800; }
-        .vs-sub { font-size: 13px; color: #475569; }
+        /* The vendor's tagline: beside the name, or under it where there is less room. */
+        .vs-title { display: flex; align-items: center; gap: 16px; min-width: 0; }
+        .vs-tagline { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
+            padding-left: 16px; border-left: 2px solid #FDBA74; font-size: 15px; font-weight: 600; line-height: 1.35; color: #475569; }
+        @media (max-width: 1150px) {
+            .vs-title { flex-direction: column; align-items: flex-start; gap: 2px; }
+            .vs-tagline { padding-left: 0; border-left: 0; font-size: 12px; -webkit-line-clamp: 3; }
+        }
         .vs-nav { display: flex; gap: 14px; align-items: center; }
         .vs-nav a.vs-link { min-height: 42px; display: inline-flex; align-items: center; gap: 8px; padding: 0 18px; border-radius: 999px;
             font-size: 14px; font-weight: 600; color: #334155; text-decoration: none; transition: background .15s, color .15s; }
@@ -60,7 +67,7 @@
             .vs-nav a.vs-link { border-radius: 10px; }
             .vs-nav a.vs-cta { margin: 6px 0 0; justify-content: center; }
         }
-        .vs-brandbar { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+        .vs-brandbar { display: flex; align-items: center; flex: 1 1 220px; min-width: 0; }
         .vs-right { display: flex; align-items: center; gap: 18px; margin-left: auto; }
         @media (max-width: 900px) { .vs-right { gap: 12px; } }
         /* Footer: the vendor's name, and a small "Powered by Brand Adda". */
@@ -95,9 +102,9 @@
                 <span class="vs-mono @if ($vendor->logo_url) vs-has-logo @endif">
                     @if ($vendor->logo_url)<img src="{{ $vendor->logo_url }}" alt="{{ $vendor->display_name }} logo">@else{{ $vendor->initials }}@endif
                 </span>
-                <span>
-                    <span class="vs-name" style="display:block">{{ $vendor->display_name }}</span>
-                    @hasSection('tagline')<span class="vs-sub">@yield('tagline')</span>@endif
+                <span class="vs-title">
+                    <span class="vs-name">{{ $vendor->display_name }}</span>
+                    @if ($vendor->tagline)<span class="vs-tagline">{{ $vendor->tagline }}</span>@endif
                 </span>
             </a>
             </div>

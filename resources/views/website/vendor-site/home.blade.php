@@ -106,7 +106,7 @@
         .vs-range-track input[type=range]::-moz-range-thumb { pointer-events: auto; width: 14px; height: 14px; border-radius: 50%; background: #0F172A; border: 3px solid #fff; cursor: pointer; }
         .vs-range-track input[type=range]::-webkit-slider-runnable-track { background: none; }
         .vs-range-vals { display: flex; justify-content: space-between; margin-top: -8px; font-size: 12px; font-weight: 600; color: #475569; }
-        @media (max-width: 640px) { .vs-filters { padding: 16px; grid-template-columns: 1fr 1fr; } .vs-filters-actions .vs-btn { flex: 1; } }
+        @media (max-width: 640px) { .vs-filters { padding: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); } .vs-filters-actions .vs-btn { flex: 1; } }
         @media (max-width: 640px) { .vs-slider { height: 360px; } .vs-hero-text h1 { font-size: 30px !important; } }
     </style>
 @endsection
@@ -165,7 +165,7 @@
                 <select id="f-town" name="city_id" class="vs-input"><option value="">Select Town</option>
                     @foreach ($towns as $t)<option value="{{ $t->id }}" data-parent="{{ $t->district_id }}" @selected(($filters['city_id'] ?? '') == $t->id)>{{ $t->city_name }}</option>@endforeach</select></div>
             <div><label class="vs-label" for="f-near">Nearby Landmark</label>
-                <select id="f-near" name="nearby_place" class="vs-input" data-selected="{{ $filters['nearby_place'] ?? '' }}"><option value="">Select Town first</option></select>
+                <select id="f-near" name="nearby_place" class="vs-input" data-selected="{{ $filters['nearby_place'] ?? '' }}"><option value="">Select Landmark</option></select>
                 <input type="hidden" name="nearby_place_name" id="f-near-name" value="{{ $filters['nearby_place_name'] ?? '' }}"></div>
             <div><label class="vs-label" for="f-within">Within</label>
                 <select id="f-within" name="nearby_distance" class="vs-input">
@@ -396,24 +396,36 @@
             chain('#f-dis', '#f-town');
             chain('#f-town', '#f-area');
 
-            // Nearby Landmark: places around the chosen town (sent with the page).
+            // Nearby Landmark: places around the chosen town, or around every town this vendor
+            // has, grouped by town, when none is chosen (sent with the page).
             const nearby = JSON.parse(document.getElementById('vsNearby').textContent || '{}');
             const near = $('#f-near'), nearName = $('#f-near-name'), within = $('#f-within'), town = $('#f-town');
             function fillNearby() {
-                const list = nearby[town.value] || [];
+                const groups = Array.from(town.options)
+                    .filter(t => t.value && (!town.value || t.value === town.value) && (nearby[t.value] || []).length)
+                    .map(t => ({ name: t.textContent, places: nearby[t.value] }));
                 const keep = near.value || near.dataset.selected;
+                let kept = false; // a place near two towns is listed under both: select it once
                 near.innerHTML = '';
                 const first = document.createElement('option');
                 first.value = '';
-                first.textContent = !town.value ? 'Select Town first' : (list.length ? 'Select Landmark' : 'No nearby places saved');
+                first.textContent = groups.length ? 'Select Landmark' : 'No nearby places saved';
                 near.appendChild(first);
-                list.forEach(function (p) {
-                    const o = document.createElement('option');
-                    o.value = p.value; o.textContent = p.name; o.dataset.name = p.name;
-                    if (p.value === keep) o.selected = true;
-                    near.appendChild(o);
+                groups.forEach(function (g) {
+                    let parent = near;
+                    if (groups.length > 1) {
+                        parent = document.createElement('optgroup');
+                        parent.label = g.name;
+                        near.appendChild(parent);
+                    }
+                    g.places.forEach(function (p) {
+                        const o = document.createElement('option');
+                        o.value = p.value; o.textContent = p.name; o.dataset.name = p.name;
+                        if (!kept && p.value === keep) o.selected = kept = true;
+                        parent.appendChild(o);
+                    });
                 });
-                near.disabled = !town.value || !list.length;
+                near.disabled = !groups.length;
                 near.dataset.selected = '';
                 syncNearName();
             }

@@ -434,16 +434,15 @@
                 </div>
 
                 <!-- Nearby Landmark: places the provider (Geoapify / TomTom) already
-                     returned for this town's hoardings, loaded when a town is picked. -->
+                     returned for our hoardings. No town is needed; picking one narrows the list. -->
                 <div class="col-lg-2 col-md-4 col-sm-6" id="nearby_place_wrapper">
                     <label class="form-label">Nearby Landmark</label>
-                    <select name="nearby_place" id="nearby_place" class="form-select" disabled>
+                    <select name="nearby_place" id="nearby_place" class="form-select">
+                        <option value=""></option>
                         @if (!empty($filters['nearby_place']))
                             <option value="{{ $filters['nearby_place'] }}" selected>
                                 {{ $filters['nearby_place_name'] ?? 'Selected landmark' }}
                             </option>
-                        @else
-                            <option value="">Select Town first</option>
                         @endif
                     </select>
                     <input type="hidden" name="nearby_place_name" id="nearby_place_name"
@@ -1337,66 +1336,62 @@
 </script>
 
 <script>
-    /* ===== Nearby Landmark: filled from the saved nearby-places data of the
-       selected town (no API call from the browser). ===== */
+    /* ===== Nearby Landmark: searched in the saved nearby-places data as the
+       visitor types (no provider call). Works without a town; a chosen town
+       only narrows the list. ===== */
     $(function () {
+        const url = "{{ route('ajax.nearby-places') }}";
         const $place = $('#nearby_place');
         const $name = $('#nearby_place_name');
-        const selected = @json($filters['nearby_place'] ?? '');
-        let loadedCity = null;
+        // A shared shortlist covering several towns has none selected: offer just those towns.
+        const lockedTowns = @json(array_keys($biLocked['city_id'] ?? []));
 
-        function loadNearbyPlaces(cityId, keep) {
-            cityId = cityId ? String(cityId) : '';
-            // The Town dropdown fills itself by AJAX and may fire change for the
-            // same town again; only a real switch should reset the landmark.
-            if (cityId === loadedCity) return;
-            loadedCity = cityId;
+        function towns() {
+            const town = $('#city_id').val();
+            return town ? [town] : lockedTowns;
+        }
 
-            if (!cityId) {
-                $place.html('<option value="">Select Town first</option>').prop('disabled', true).trigger('change.select2');
-                $name.val('');
-                return;
-            }
-
-            $place.html('<option value="">Loading…</option>').prop('disabled', true);
-
-            $.get("{{ route('ajax.nearby-places') }}", { city_id: cityId }, function (places) {
-                if (!places.length) {
-                    $place.html('<option value="">No landmarks saved for this town yet</option>')
-                        .prop('disabled', true).trigger('change.select2');
-                    $name.val('');
-                    return;
+        $place.select2({
+            width: '100%',
+            placeholder: 'Select Landmark',
+            allowClear: true,
+            dropdownCssClass: 'bi-orange-dropdown',
+            ajax: {
+                url: url,
+                dataType: 'json',
+                delay: 250, // debounce keystrokes
+                data: function (params) {
+                    return { q: params.term || '', page: params.page || 1, city_id: towns() };
                 }
+            },
+            language: {
+                searching: function () { return 'Searching…'; },
+                loadingMore: function () { return 'Loading more…'; },
+                noResults: function () { return 'No landmark found'; }
+            }
+        });
 
-                let html = '<option value="">Select Landmark</option>';
-                places.forEach(function (p) {
-                    const label = p.category ? p.name + ' (' + p.category + ')' : p.name;
-                    const sel = keep && p.value === keep ? ' selected' : '';
-                    html += '<option value="' + $('<div>').text(p.value).html() + '" data-name="' +
-                        $('<div>').text(p.name).html() + '"' + sel + '>' + $('<div>').text(label).html() + '</option>';
-                });
-
-                $place.html(html).prop('disabled', false).trigger('change.select2');
-            }).fail(function () {
-                $place.html('<option value="">Could not load landmarks</option>').prop('disabled', true);
-            });
-        }
-
-        if ($.fn.select2) {
-            $place.select2({ width: '100%', placeholder: 'Select Landmark', allowClear: true });
-        }
+        // Select2 does not focus its search box with this jQuery version; let people type at once.
+        $place.on('select2:open', function () {
+            const box = document.querySelector('.select2-container--open .select2-search__field');
+            if (box) { box.placeholder = 'Type a place name'; box.focus(); }
+        });
 
         $place.on('change', function () {
-            $name.val($(this).find(':selected').data('name') || '');
+            const picked = $place.select2('data')[0];
+            $name.val(picked && picked.id ? (picked.name || $.trim(picked.text)) : '');
         });
 
-        // A new town: the old landmark belongs to the old town.
+        // A town picked after the landmark: keep the landmark if it is in that town.
         $(document).on('change', '#city_id', function () {
-            loadNearbyPlaces(this.value, loadedCity === null ? selected : null);
-        });
+            const value = $place.val();
+            if (!this.value || !value) return;
 
-        // Page load / back from results: reload this town's list and keep the choice.
-        loadNearbyPlaces($('#city_id').val() || @json($filters['city_id'] ?? ''), selected);
+            $.get(url, { q: $name.val(), city_id: [this.value] }, function (found) {
+                const inTown = found.results.some(function (p) { return p.id === value; });
+                if (!inTown && $place.val() === value) $place.val(null).trigger('change');
+            });
+        });
     });
 </script>
 

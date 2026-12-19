@@ -133,9 +133,11 @@ class MediaInsightsService
         $insight = MediaInsight::where('media_id', $mediaId)->first();
         $location = $this->savedLocation($provider, $media, allowStale: true);
 
-        // Recalculate (DB only) when there is no snapshot yet, the media was
-        // edited since, or a newer/other saved location result now applies.
+        // Recalculate (DB only) when there is no snapshot yet, the scoring rules
+        // changed, the media was edited since, or a newer/other saved location
+        // result now applies.
         $stale = !$insight
+            || $this->hasOldRules($insight)
             || ($media['updated_at'] && $insight->calculated_at && $insight->calculated_at->lt($media['updated_at']))
             || ($location && (int) $insight->place_result_id !== (int) $location->id)
             || (!$location && $insight->place_result_id);
@@ -145,6 +147,22 @@ class MediaInsightsService
         }
 
         return $this->present($media, $insight, $insight->placeResult, $provider);
+    }
+
+    /** Was this snapshot worked out before the scoring rules last changed? */
+    private function hasOldRules(MediaInsight $insight): bool
+    {
+        return (int) ($insight->details['rules'] ?? 1) !== MediaScoringService::RULES_VERSION;
+    }
+
+    /** Bring a saved snapshot up to the current scoring rules (DB only, never an API). */
+    public function applyCurrentRules(int $mediaId): void
+    {
+        $insight = MediaInsight::where('media_id', $mediaId)->first();
+
+        if ($insight && $this->hasOldRules($insight)) {
+            $this->forDisplay($mediaId);
+        }
     }
 
     /* ============================ REFRESH (may call API) ============================ */
@@ -394,7 +412,7 @@ class MediaInsightsService
             'audience'          => $audience,
             'recommendations'   => $recommend,
             'nearby_places'     => $location ? $places : null,
-            'details'           => compact('visibility', 'premium', 'value'),
+            'details'           => compact('visibility', 'premium', 'value') + ['rules' => MediaScoringService::RULES_VERSION],
             'calculated_at'     => now(),
         ];
 
@@ -496,6 +514,115 @@ class MediaInsightsService
             usort($out, fn($a, $b) => strcasecmp($a['name'], $b['name']));
 
             return array_values($out);
+        });
+    }
+
+    private const PLACE_OPTIONS_PER_PAGE = 50;
+
+    /**
+     * One page of "Nearby Landmark" options for the search form, A–Z, in the
+     * shape Select2 expects. No town is needed: without one every town's places
+     * are offered, each labelled with its town. Never calls the provider.
+     *
+     * @param  int[]  $cityIds  only these towns; empty = all towns
+     * @return array{results: array<int, array{id: string, text: string, name: string}>, pagination: array{more: bool}}
+     */
+    public function nearbyPlaceOptions(array $cityIds = [], string $term = '', int $page = 1): array
+    {
+        $term = trim($term);
+        $skip = (max(1, $page) - 1) * self::PLACE_OPTIONS_PER_PAGE;
+        $seen = [];
+        $results = [];
+        $more = false;
+
+        $index = $this->nearbyPlaceIndex();
+        $length = strlen($index);
+
+        // Line by line, without splitting the whole list into an array first.
+        for ($at = 0; $at < $length; $at = $end + 1) {
+            $end = strpos($index, "\n", $at);
+            $row = substr($index, $at, $end - $at);
+            if ($term !== '' && stripos($row, $term) === false) {
+                continue;
+            }
+            [$name, $category, $cityId, $town, $value] = explode("\t", $row);
+
+            if (($cityIds && !in_array((int) $cityId, $cityIds, true)) || ($term !== '' && stripos($name, $term) === false)) {
+                continue;
+            }
+            // A place between two towns is in the index once for each.
+            if (isset($seen[$name . $value])) {
+                continue;
+            }
+            $seen[$name . $value] = true;
+
+            if (count($seen) <= $skip) {
+                continue;
+            }
+            if (count($results) === self::PLACE_OPTIONS_PER_PAGE) {
+                $more = true;
+                break;
+            }
+            $results[] = [
+                'id'   => $value,
+                'text' => $name . ($category !== '' ? " ({$category})" : '') . (count($cityIds) !== 1 && $town !== '' ? " – {$town}" : ''),
+                'name' => $name,
+            ];
+        }
+
+        return ['results' => $results, 'pagination' => ['more' => $more]];
+    }
+
+    /**
+     * Saved places of the active hoardings in every town, A–Z, as one text with
+     * a "name \t category \t town id \t town \t lat,lng \n" line per place: a
+     * hundred thousand places stay a few MB and quick to scan.
+     *
+     * Building it reads every saved place, so visitors do not wait for that:
+     * after 6 hours the old list is still served and refreshed after the
+     * response. Kept in the file store because the list can be larger than the
+     * database store can take in one query (max_allowed_packet).
+     */
+    private function nearbyPlaceIndex(): string
+    {
+        return Cache::store('file')->flexible('nearby-places:index', [6 * 3600, 7 * 86400], function () {
+            $towns = DB::table('cities')->pluck('city_name', 'id');
+
+            $cityIdsByResult = DB::table('media_insights as mi')
+                ->join('media_management as m', 'm.id', '=', 'mi.media_id')
+                ->where('m.is_deleted', 0)
+                ->where('m.is_active', 1)
+                ->whereNotNull('m.city_id')
+                ->whereNotNull('mi.place_result_id')
+                ->distinct()
+                ->get(['mi.place_result_id', 'm.city_id'])
+                ->groupBy('place_result_id')
+                ->map(fn($rows) => $rows->pluck('city_id')->all());
+
+            $clean = fn($text) => trim(strtr((string) $text, "\t\r\n", '   '));
+            $out = [];
+
+            // In parts: each row holds up to 60+ places as JSON.
+            foreach ($cityIdsByResult->keys()->chunk(200) as $ids) {
+                foreach (DB::table('place_results')->whereIn('id', $ids)->get(['id', 'places']) as $result) {
+                    foreach ((array) json_decode((string) $result->places, true) as $p) {
+                        $name = $clean($p['title'] ?? '');
+                        if ($name === '' || !isset($p['lat'], $p['lng'])) {
+                            continue;
+                        }
+                        $place = $name . "\t" . $clean($p['category'] ?? '') . "\t";
+                        $value = "\t" . round((float) $p['lat'], 6) . ',' . round((float) $p['lng'], 6);
+                        foreach ($cityIdsByResult[$result->id] as $cityId) {
+                            // As a key: a place seen from several hoardings is listed once per town.
+                            $out[$place . $cityId . "\t" . $clean($towns[$cityId] ?? '') . $value] = true;
+                        }
+                    }
+                }
+            }
+
+            ksort($out, SORT_STRING | SORT_FLAG_CASE);
+
+            return $out ? implode("\n", array_keys($out)) . "\n" : '';
         });
     }
 

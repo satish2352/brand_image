@@ -119,23 +119,26 @@ class MediaInsightsController extends Controller
     }
 
     /**
-     * GET — the Nearby Landmark options for one town on the search form:
-     * places the provider already returned for that town's hoardings, read
-     * from the database (no API request).
+     * GET — the Nearby Landmark options on the search form: places the provider
+     * already returned for our hoardings, read from our own data (no API
+     * request). `q` searches by name, `page` loads more; `city_id` (one or
+     * several) narrows to those towns and is optional.
      */
-    public function cityPlaces(\Illuminate\Http\Request $request): JsonResponse
+    public function nearbyPlaces(\Illuminate\Http\Request $request): JsonResponse
     {
-        $cityId = (int) $request->query('city_id');
-        if ($cityId <= 0) {
-            return response()->json([]);
-        }
+        $cityIds = array_values(array_filter(array_map('intval', (array) $request->query('city_id', [])), fn ($id) => $id > 0));
+        $term = $request->query('q');
 
         try {
-            return response()->json($this->insights->nearbyPlacesForCity($cityId));
+            return response()->json($this->insights->nearbyPlaceOptions(
+                $cityIds,
+                is_string($term) ? mb_substr($term, 0, 100) : '',
+                (int) $request->query('page', 1)
+            ));
         } catch (Throwable $e) {
-            Log::warning('Nearby places for city failed', ['city_id' => $cityId, 'message' => $e->getMessage()]);
+            Log::warning('Nearby places failed', ['city_ids' => $cityIds, 'message' => $e->getMessage()]);
 
-            return response()->json([]);
+            return response()->json(['results' => [], 'pagination' => ['more' => false]]);
         }
     }
 

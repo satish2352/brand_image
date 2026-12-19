@@ -57,6 +57,27 @@ class WebsiteController extends Controller
         return back()->with('success', 'Logo removed.');
     }
 
+    /** The line shown beside the vendor's name in the website's menu bar; empty removes it. */
+    public function updateTagline(Request $request)
+    {
+        $vendor = $this->vendor();
+
+        $data = $request->validate([
+            'tagline' => 'nullable|string|max:60',
+        ], ['tagline.max' => 'The tagline can be up to 60 characters.']);
+
+        $vendor->tagline = trim(preg_replace('/\s+/u', ' ', (string) ($data['tagline'] ?? ''))) ?: null;
+
+        if (!$vendor->isDirty('tagline')) {
+            return back()->with('success', 'No changes to save.');
+        }
+        $vendor->save();
+
+        VendorAudit::vendorDid($vendor, 'Branding Updated', ['Changed fields' => 'Tagline']);
+
+        return back()->with('success', $vendor->tagline ? 'Tagline updated.' : 'Tagline removed.');
+    }
+
     public function storeSlide(Request $request)
     {
         $vendor = $this->vendor();

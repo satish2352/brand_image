@@ -530,24 +530,18 @@ class VendorInventoryModuleTest extends TestCase
         $this->assertSame(1, (int) $past->fresh()->is_deleted);
     }
 
-    public function test_vendor_sets_insight_values_on_own_media_only(): void
+    public function test_vendor_panel_has_no_ai_insights(): void
     {
-        config(['services.insights.fetch_on_view' => false]);
         $own = $this->makeMedia($this->vendor);
-        $foreign = $this->makeMedia($this->otherVendor);
 
-        // The list carries the AI Insights column and modal.
-        $this->asVendor()->get(route('vendor.inventory'))->assertOk()->assertSee('AI Insights')->assertSee('iv-open', false);
+        // Super Admin only: no column or modal in the list, and no address behind it.
+        $this->asVendor()->get(route('vendor.inventory'))->assertOk()->assertSee($own->media_title)
+            ->assertDontSee('AI Insights')->assertDontSee('iv-open', false);
 
-        $this->asVendor()->getJson(route('vendor.media.insight-values', $own->id))->assertOk()->assertJson(['ok' => true]);
-        $this->asVendor()->getJson(route('vendor.media.insight-values', $foreign->id))->assertNotFound();
-        $this->asVendor()->postJson(route('vendor.media.insight-values.save', $foreign->id), ['visibility' => 9])->assertNotFound();
-
-        $this->asVendor()->postJson(route('vendor.media.insight-values.save', $own->id), ['visibility' => '7.5'])
-            ->assertOk()->assertJson(['ok' => true]);
-        $this->assertSame(7.5, (float) DB::table('media_insight_overrides')->where('media_id', $own->id)->value('visibility_score'));
-        $this->assertSame('vendor', DB::table('media_insight_history')->where('media_id', $own->id)->value('source'));
-        $this->assertTrue(DB::table('panel_notifications')->where('type', 'insights_updated')->where('media_id', $own->id)->exists());
+        $url = route('vendor.media.show', $own->id) . '/insight-values';
+        $this->asVendor()->getJson($url)->assertNotFound();
+        $this->asVendor()->postJson($url, ['visibility' => '7.5'])->assertNotFound();
+        $this->assertFalse(DB::table('media_insight_overrides')->where('media_id', $own->id)->exists());
     }
 
     public function test_vendor_cannot_delete_approved_media(): void
@@ -892,6 +886,35 @@ class VendorInventoryModuleTest extends TestCase
         $this->asVendor($this->otherVendor)->post(route('vendor.website.slides.edit', $slide->id), ['media_type' => 'image'])->assertNotFound();
 
         $this->asVendor()->get(route('vendor.website'))->assertOk()->assertSee('Replace file (optional)');
+    }
+
+    public function test_vendor_tagline_shows_in_the_website_menu_bar(): void
+    {
+        $pages = [route('vendor-site.show', $this->vendor->slug), route('vendor-site.map', $this->vendor->slug), route('vendor-site.contact', $this->vendor->slug)];
+        $save = fn(?string $text) => $this->asVendor($this->vendor->fresh())->post(route('vendor.website.tagline'), ['tagline' => $text]);
+
+        // None set: nothing extra in the menu bar.
+        $this->asVendor()->get($pages[0])->assertOk()->assertDontSee('class="vs-tagline"', false);
+        $this->asVendor()->get(route('vendor.website'))->assertOk()->assertSee('name="tagline"', false);
+
+        // Saved with its spaces tidied, shown escaped on every page and logged.
+        $save("  Big & bold   <b>outdoor</b> media ")->assertSessionHas('success', 'Tagline updated.');
+        $this->assertSame('Big & bold <b>outdoor</b> media', $this->vendor->fresh()->tagline);
+        foreach ($pages as $page) {
+            $this->asVendor($this->vendor->fresh())->get($page)->assertOk()
+                ->assertSee('<span class="vs-tagline">Big &amp; bold &lt;b&gt;outdoor&lt;/b&gt; media</span>', false);
+        }
+        $this->assertSame(1, VendorActivityLog::where('vendor_id', $this->vendor->id)->where('action', 'Branding Updated')->count());
+        $this->assertNull($this->otherVendor->fresh()->tagline);
+
+        // Too long is refused and the old one stays; the same text again is not logged twice.
+        $save(str_repeat('x', 61))->assertSessionHasErrors('tagline');
+        $save('Big & bold <b>outdoor</b> media')->assertSessionHas('success', 'No changes to save.');
+        $this->assertSame(1, VendorActivityLog::where('vendor_id', $this->vendor->id)->where('action', 'Branding Updated')->count());
+
+        // Emptied: gone from the menu bar.
+        $save('')->assertSessionHas('success', 'Tagline removed.');
+        $this->asVendor($this->vendor->fresh())->get($pages[0])->assertOk()->assertDontSee('class="vs-tagline"', false);
     }
 
     public function test_contact_form_asks_for_the_captcha_when_it_is_switched_on(): void

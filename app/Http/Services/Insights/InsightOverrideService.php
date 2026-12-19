@@ -51,7 +51,7 @@ class InsightOverrideService
         'tomtom'         => 'TomTom Places refresh',
         'serpapi'        => 'Google Maps refresh',
         'tomtom_traffic' => 'TomTom Traffic refresh',
-        'recalculated'   => 'Recalculated (media details changed)',
+        'recalculated'   => 'Recalculated (media details or scoring rules changed)',
         'admin'          => 'Brand Adda',
         'vendor'         => 'Vendor',
     ];
@@ -159,6 +159,7 @@ class InsightOverrideService
     /** Everything the media list modal shows. */
     public function snapshot(int $mediaId): array
     {
+        app(MediaInsightsService::class)->applyCurrentRules($mediaId);
         $o = $this->override($mediaId);
 
         return [

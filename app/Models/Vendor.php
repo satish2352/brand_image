@@ -23,6 +23,7 @@ class Vendor extends Authenticatable
         'city_id',
         'vendor_name',
         'company_name',
+        'tagline',
         'vendor_code',
         'slug',
         'mobile',

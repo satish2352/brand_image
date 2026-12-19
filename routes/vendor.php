@@ -49,9 +49,6 @@ Route::prefix('vendor-panel')->name('vendor.')->group(function () {
         Route::post('media/{id}', [Vendor\MediaController::class, 'update'])->whereNumber('id')->name('media.update');
         Route::post('media/{id}/delete', [Vendor\MediaController::class, 'destroy'])->whereNumber('id')->name('media.destroy');
         Route::post('media/{id}/toggle', [Vendor\MediaController::class, 'toggle'])->whereNumber('id')->name('media.toggle');
-        // AI Insights modal: calculated values, manual values (shown on the website), value history.
-        Route::get('media/{id}/insight-values', [\App\Http\Controllers\InsightValuesController::class, 'vendorShow'])->whereNumber('id')->name('media.insight-values');
-        Route::post('media/{id}/insight-values', [\App\Http\Controllers\InsightValuesController::class, 'vendorSave'])->whereNumber('id')->middleware('throttle:30,1')->name('media.insight-values.save');
         Route::post('media/{id}/images', [Vendor\MediaController::class, 'uploadImages'])->whereNumber('id')->name('media.images.upload');
         Route::post('media/{id}/images/{imageId}/delete', [Vendor\MediaController::class, 'deleteImage'])->whereNumber(['id', 'imageId'])->name('media.images.delete');
 
@@ -96,6 +93,7 @@ Route::prefix('vendor-panel')->name('vendor.')->group(function () {
         Route::get('website', [Vendor\WebsiteController::class, 'index'])->name('website');
         Route::post('website/logo', [Vendor\WebsiteController::class, 'updateLogo'])->name('website.logo');
         Route::post('website/logo/remove', [Vendor\WebsiteController::class, 'removeLogo'])->name('website.logo.remove');
+        Route::post('website/tagline', [Vendor\WebsiteController::class, 'updateTagline'])->name('website.tagline');
         Route::post('website/slides', [Vendor\WebsiteController::class, 'storeSlide'])->name('website.slides.store');
         Route::post('website/slides/{id}', [Vendor\WebsiteController::class, 'updateSlide'])->whereNumber('id')->name('website.slides.update');
         Route::post('website/slides/{id}/edit', [Vendor\WebsiteController::class, 'editSlide'])->whereNumber('id')->name('website.slides.edit');

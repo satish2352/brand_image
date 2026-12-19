@@ -16,6 +16,10 @@ namespace App\Http\Services\Insights;
  */
 class MediaScoringService
 {
+    /* Raise by one whenever a scoring rule below changes: saved scores worked
+       out with older rules are then recalculated when next shown. */
+    public const RULES_VERSION = 2;
+
     /* Keywords matched against a place's name + category label + category keys
        (lower-case). Covers Google Maps types (SerpApi) and Geoapify keys such
        as education.college, office.company, commercial.shopping_mall. */
@@ -44,9 +48,9 @@ class MediaScoringService
      * VISIBILITY SCORE (1–10), Estimated.
      *
      *   Size          0–4   face area sq ft: <100 → 1, 100–299 → 2, 300–599 → 3, ≥600 → 4
-     *   Illumination  0–2   any "Lit" type → 2, Non-Lit → 0
+     *   Illumination  0–2   any "Lit" type → 2, Non-Lit → 1
      *   Exposure      0–3   on a highway (highway_id or area type Highway) → 3,
-     *                       Urban → 2, Rural → 1
+     *                       Urban → 3, Rural → 2
      *   Facing noted  0–1   facing recorded (not blank / "nil") → 1
      *
      * Size is required. Illumination / exposure / facing that are missing score
@@ -71,16 +75,16 @@ class MediaScoringService
             $missing[] = 'illumination';
             $parts['illumination'] = 0;
         } else {
-            $parts['illumination'] = str_contains($illum, 'non') ? 0 : 2;
+            $parts['illumination'] = str_contains($illum, 'non') ? 1 : 2;
         }
 
         $areaType = mb_strtolower(trim((string) ($m['areatype_name'] ?? '')));
         if (!empty($m['highway_id']) || str_contains($areaType, 'highway')) {
             $parts['exposure'] = 3;
         } elseif (str_starts_with($areaType, 'urb')) {   // master value is spelt "Urbun"
-            $parts['exposure'] = 2;
+            $parts['exposure'] = 3;
         } elseif (str_contains($areaType, 'rural')) {
-            $parts['exposure'] = 1;
+            $parts['exposure'] = 2;
         } else {
             $missing[] = 'area type / highway';
             $parts['exposure'] = 0;

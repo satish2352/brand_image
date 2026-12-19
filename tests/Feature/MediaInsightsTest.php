@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Http\Services\Insights\InsightOverrideService;
 use App\Http\Services\Insights\MediaInsightsService;
+use App\Http\Services\Insights\MediaScoringService;
 use App\Jobs\EnrichMediaInsightsJob;
 use App\Models\ApiUsageLog;
 use App\Models\MediaInsight;
@@ -47,6 +49,8 @@ class MediaInsightsTest extends TestCase
             'services.serpapi.key'                 => self::SERP_KEY,
             'services.serpapi.monthly_limit'       => 250,
             'cache.default'                        => 'array',
+            // The all-towns place list uses the file store: keep tests out of the real one.
+            'cache.stores.file'                    => ['driver' => 'array'],
         ]);
 
         $this->createSchema();
@@ -502,6 +506,139 @@ class MediaInsightsTest extends TestCase
 
         $this->spend('serpapi', 250, now());
         $this->assertSame('quota_blocked', $svc->refresh($this->media(['latitude' => 19.99, 'longitude' => 73.77]))['status']);
+    }
+
+    /* ============================ VISIBILITY SCORE ============================ */
+
+    public function test_visibility_points_for_lighting_and_road(): void
+    {
+        // 200 sq ft = 2 points, facing recorded = 1; the rest is lighting + road.
+        $score = fn(?string $light, ?string $area, ?int $highway = null) => app(MediaScoringService::class)->visibility([
+            'width' => 20, 'height' => 10, 'facing' => 'West Side',
+            'illumination_name' => $light, 'areatype_name' => $area, 'highway_id' => $highway,
+        ])['score'];
+
+        $this->assertSame(3.0 + 2 + 3, $score('Front Lit', 'Highway'));
+        $this->assertSame(3.0 + 2 + 3, $score('Back Lit', 'Urbun'));      // spelt this way in the master
+        $this->assertSame(3.0 + 2 + 2, $score('Top Lit', 'Rural'));
+        $this->assertSame(3.0 + 1 + 3, $score('Non-Lit', 'Urban'));
+        $this->assertSame(3.0 + 1 + 2, $score('Non-Lit', 'Rural'));
+        $this->assertSame(3.0 + 1 + 3, $score('Non-Lit', 'Rural', 5));    // rural, but on a highway
+        $this->assertSame(3.0, $score(null, null));                       // not recorded = 0
+    }
+
+    public function test_scores_saved_with_older_rules_are_recalculated_once(): void
+    {
+        Http::fake();
+        $id = $this->media();   // 200 sq ft, Front Lit, Urban, facing → 2 + 2 + 3 + 1
+        $svc = app(MediaInsightsService::class);
+        $this->assertSame(8.0, $svc->forDisplay($id)['points']['visibility']['value']);
+
+        // As saved before the rules changed: the old score and no rules version.
+        $old = fn() => DB::table('media_insights')->where('media_id', $id)->update(['visibility_score' => 7, 'details' => json_encode(['visibility' => []])]);
+        $old();
+        $this->assertSame(8.0, $svc->forDisplay($id)['points']['visibility']['value']);
+        $svc->forDisplay($id);
+        $this->assertSame(1, DB::table('media_insight_history')->where('media_id', $id)->where('field', 'visibility')->count());
+
+        // Super Admin's AI Insights modal shows the new score too.
+        $old();
+        $this->assertSame(8.0, app(InsightOverrideService::class)->snapshot($id)['calculated']['visibility']);
+        Http::assertNothingSent();
+    }
+
+    /* ============================ NEARBY LANDMARK SEARCH ============================ */
+
+    public function test_nearby_landmarks_are_offered_without_a_town(): void
+    {
+        $this->nearbyTowns();
+
+        $all = $this->getJson($this->url('/ajax/nearby-places'))->assertOk();
+        $this->assertSame(
+            ['Apollo Hospital (Hospital) – Nashik', 'KTHM College (College) – Nashik', 'Phoenix Mall (Mall) – Pune'],
+            array_column($all->json('results'), 'text')
+        );
+        $this->assertSame(['id' => '20.0063,73.7381', 'text' => 'KTHM College (College) – Nashik', 'name' => 'KTHM College'], $all->json('results.1'));
+        $this->assertFalse($all->json('pagination.more'));
+
+        // Typing searches by name, in any case, across towns.
+        $this->assertSame(['Phoenix Mall'], $this->nearbyNames('q=phoenix'));
+        $this->assertSame([], $this->nearbyNames('q=airport'));
+    }
+
+    public function test_a_town_only_narrows_the_nearby_landmarks(): void
+    {
+        $this->nearbyTowns();
+
+        $pune = $this->getJson($this->url('/ajax/nearby-places?city_id=2'))->assertOk();
+        $this->assertSame(['Phoenix Mall (Mall)'], array_column($pune->json('results'), 'text'));   // one town: no town label
+        $this->assertSame(['Apollo Hospital', 'KTHM College', 'Phoenix Mall'], $this->nearbyNames('city_id[]=1&city_id[]=2'));
+        $this->assertSame([], $this->nearbyNames('city_id=99'));
+    }
+
+    public function test_nearby_landmarks_skip_hoardings_that_are_not_live(): void
+    {
+        $this->nearbyTowns();
+        DB::table('media_management')->where('city_id', 2)->update(['is_active' => 0]);
+
+        $this->assertSame(['Apollo Hospital', 'KTHM College'], $this->nearbyNames(''));
+    }
+
+    public function test_nearby_landmarks_load_in_pages_without_repeats(): void
+    {
+        $this->nearbyTowns();
+        $places = [];
+        foreach (range(1, 120) as $i) {
+            $places[] = ['title' => sprintf('School %03d', $i), 'category' => 'School', 'lat' => 20 + $i / 1000, 'lng' => 73.7];
+        }
+        // The same 120 places seen from a hoarding in each town.
+        $this->savedPlaces(1, $places);
+        $this->savedPlaces(2, $places);
+
+        $names = [];
+        foreach ([1 => true, 2 => true, 3 => false] as $page => $more) {
+            $json = $this->getJson($this->url("/ajax/nearby-places?q=school&page={$page}"))->json();
+            $this->assertSame($more, $json['pagination']['more']);
+            $names = array_merge($names, array_column($json['results'], 'name'));
+        }
+
+        $this->assertSame(array_column($places, 'title'), $names);
+    }
+
+    public function test_nearby_landmark_search_survives_odd_input(): void
+    {
+        $this->nearbyTowns();
+
+        $this->assertCount(3, $this->nearbyNames('q[]=x&page=-5&city_id[]=abc'));
+    }
+
+    /** Two live hoardings, one in Nashik and one in Pune, with saved places. */
+    private function nearbyTowns(): void
+    {
+        config(['portal_access.gate_enabled' => false]);
+        Schema::create('cities', fn(Blueprint $t) => [$t->id(), $t->string('city_name')]);
+        DB::table('cities')->insert([['id' => 1, 'city_name' => 'Nashik'], ['id' => 2, 'city_name' => 'Pune']]);
+
+        $this->savedPlaces(1, [
+            ['title' => 'KTHM College', 'category' => 'College', 'lat' => 20.0063, 'lng' => 73.7381],
+            ['title' => 'Apollo Hospital', 'category' => 'Hospital', 'lat' => 20.0040, 'lng' => 73.7360],
+            ['title' => null, 'category' => 'Park', 'lat' => 20.0070, 'lng' => 73.7370],
+        ]);
+        $this->savedPlaces(2, [['title' => 'Phoenix Mall', 'category' => 'Mall', 'lat' => 18.5620, 'lng' => 73.9170]]);
+    }
+
+    private function savedPlaces(int $cityId, array $places): void
+    {
+        $result = PlaceResult::create([
+            'provider' => 'geoapify', 'location_key' => uniqid('loc', true), 'query' => 'x',
+            'latitude' => 20, 'longitude' => 73, 'radius_m' => 1000, 'places' => $places, 'place_count' => count($places),
+        ]);
+        DB::table('media_insights')->insert(['media_id' => $this->media(['city_id' => $cityId]), 'place_result_id' => $result->id]);
+    }
+
+    private function nearbyNames(string $query): array
+    {
+        return array_column($this->getJson($this->url('/ajax/nearby-places?' . $query))->assertOk()->json('results'), 'name');
     }
 
     /* ============================ HELPERS ============================ */

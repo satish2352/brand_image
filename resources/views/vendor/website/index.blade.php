@@ -38,6 +38,17 @@
                 <div class="vp-input" style="display:flex;align-items:center;background:#F8FAFC">{{ $vendor->display_name }}</div>
                 <div class="vp-muted" style="font-size:12px;margin-top:6px">Managed by Brand Adda. Ask your account manager to change it.</div>
             </div>
+            <form method="POST" action="{{ route('vendor.website.tagline') }}" style="margin:18px 0 0">
+                @csrf
+                <label class="vp-label" for="tagline">Tagline (optional)</label>
+                <div style="display:flex;gap:10px;align-items:center">
+                    <input id="tagline" name="tagline" class="vp-input" maxlength="60" style="min-width:0" value="{{ old('tagline', $vendor->tagline) }}"
+                        placeholder="e.g. Your brand, on every road" aria-describedby="taglineHint">
+                    <button type="submit" class="vp-btn vp-btn-o">Save</button>
+                </div>
+                @error('tagline')<div style="color:#B91C1C;font-size:12px;margin-top:6px">{{ $message }}</div>@enderror
+                <div id="taglineHint" class="vp-muted" style="font-size:12px;margin-top:6px">Shown beside your name in your website's menu bar. Up to 60 characters.</div>
+            </form>
         </section>
 
         <section class="vp-card vp-card-pad" style="min-width:0;flex:1 1 420px;display:flex;flex-direction:column;gap:14px">

@@ -399,8 +399,8 @@ Route::get('/ajax/get-landmarks', [ExploreController::class, 'landmarks'])
     ->middleware('search.access')->name('ajax.landmarks');
 Route::get('/ajax/get-highways', [ExploreController::class, 'highways'])
     ->middleware('search.access')->name('ajax.highways');
-/* Nearby Landmark options for a town, from the saved nearby-places data. */
-Route::get('/ajax/nearby-places', [\App\Http\Controllers\Website\MediaInsightsController::class, 'cityPlaces'])
+/* Nearby Landmark options (all towns, or the chosen one), from the saved nearby-places data. */
+Route::get('/ajax/nearby-places', [\App\Http\Controllers\Website\MediaInsightsController::class, 'nearbyPlaces'])
     ->middleware('search.access')->name('ajax.nearby-places');
 
 /* ============ SEARCH ACCESS WINDOW ============

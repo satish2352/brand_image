@@ -1,5 +1,5 @@
 {{--
-    AI Insights modal for the media lists (Super Admin and vendor panel).
+    AI Insights modal for the Super Admin media list.
     Include once per page with:
         $ivShowUrl / $ivSaveUrl  route URLs with __ID__ where the media id goes
     and put on each row:  <button type="button" class="iv-open" data-id="...">…</button>
@@ -80,8 +80,8 @@
                     <h5>Visibility Score (out of 10): from the media's own details</h5>
                     <ol>
                         <li>Size (width × height): 600 sq ft or more = 4, 300+ = 3, 100+ = 2, smaller = 1.</li>
-                        <li>Illumination: lit = 2, non-lit or not recorded = 0.</li>
-                        <li>Road exposure: highway = 3, urban = 2, rural = 1, not recorded = 0.</li>
+                        <li>Illumination: lit = 2, non-lit = 1, not recorded = 0.</li>
+                        <li>Road exposure: highway = 3, urban = 3, rural = 2, not recorded = 0.</li>
                         <li>Facing recorded = 1.</li>
                         <li>Add the points (1 to 10).</li>
                     </ol>

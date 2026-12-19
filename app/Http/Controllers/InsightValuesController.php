@@ -3,26 +3,20 @@
 namespace App\Http\Controllers;
 
 use App\Http\Services\Insights\InsightOverrideService;
-use App\Http\Services\Vendor\VendorInventoryService;
 use App\Models\MediaManagement;
-use App\Support\VendorAudit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
- * "AI Insights" modal on the media lists (Super Admin and vendor panel):
- * shows the calculated Location Insights values, lets the user set manual
- * ones (shown on the website instead) and lists the value history.
- *
- * Super Admin: any media, by base64 id. Vendor: own media only, by id.
+ * "AI Insights" modal on the Super Admin media list: shows the calculated
+ * Location Insights values, lets the admin set manual ones (shown on the
+ * website instead) and lists the value history. Media by base64 id.
  */
 class InsightValuesController extends Controller
 {
     public function __construct(private InsightOverrideService $values) {}
-
-    /* ---------------- Super Admin ---------------- */
 
     public function adminShow(string $encodedId): JsonResponse
     {
@@ -38,30 +32,6 @@ class InsightValuesController extends Controller
 
         return $this->store($request, $media, 'admin', $adminId ? (int) $adminId : null, (string) (session('name') ?: 'Super Admin'));
     }
-
-    /* ---------------- Vendor panel ---------------- */
-
-    public function vendorShow(int $id, VendorInventoryService $inventory): JsonResponse
-    {
-        return $this->snapshot($inventory->findOwned(auth('vendor')->id(), $id));
-    }
-
-    public function vendorSave(Request $request, int $id, VendorInventoryService $inventory): JsonResponse
-    {
-        $vendor = auth('vendor')->user();
-        $media = $inventory->findOwned($vendor->id, $id);
-        $response = $this->store($request, $media, 'vendor', $vendor->id, $vendor->display_name);
-
-        if ($response->getData(true)['ok'] ?? false) {
-            VendorAudit::notifyAdmin('insights_updated', 'Location Insights changed by ' . $vendor->display_name,
-                ($media->hoarding_code ?: $media->media_code) . ' · ' . $media->media_title,
-                route('media.list', ['hoarding_code' => $media->hoarding_code]), $vendor->id, $media->id);
-        }
-
-        return $response;
-    }
-
-    /* ---------------- shared ---------------- */
 
     private function snapshot(MediaManagement $media): JsonResponse
     {
