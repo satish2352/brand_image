@@ -558,11 +558,16 @@ class MediaInsightsTest extends TestCase
             ['Apollo Hospital (Hospital) – Nashik', 'KTHM College (College) – Nashik', 'Phoenix Mall (Mall) – Pune'],
             array_column($all->json('results'), 'text')
         );
-        $this->assertSame(['id' => '20.0063,73.7381', 'text' => 'KTHM College (College) – Nashik', 'name' => 'KTHM College'], $all->json('results.1'));
+        $this->assertSame(['id' => '20.0063,73.7381', 'text' => 'KTHM College (College) – Nashik', 'name' => 'KTHM College',
+            'category' => 'College', 'detail' => 'College · Nashik'], $all->json('results.1'));
         $this->assertFalse($all->json('pagination.more'));
 
-        // Typing searches by name, in any case, across towns.
+        // Typing searches the name, type and town, in any case and word order.
         $this->assertSame(['Phoenix Mall'], $this->nearbyNames('q=phoenix'));
+        $this->assertSame(['Apollo Hospital', 'KTHM College'], $this->nearbyNames('q=NASHIK'));
+        $this->assertSame(['KTHM College'], $this->nearbyNames('q=nashik++kthm'));
+        $this->assertSame([], $this->nearbyNames('q=phoenix+nashik'));
+        $this->assertSame([], $this->nearbyNames('q=20.0063'));   // not the coordinates
         $this->assertSame([], $this->nearbyNames('q=airport'));
     }
 
@@ -572,6 +577,7 @@ class MediaInsightsTest extends TestCase
 
         $pune = $this->getJson($this->url('/ajax/nearby-places?city_id=2'))->assertOk();
         $this->assertSame(['Phoenix Mall (Mall)'], array_column($pune->json('results'), 'text'));   // one town: no town label
+        $this->assertSame(['Mall'], array_column($pune->json('results'), 'detail'));
         $this->assertSame(['Apollo Hospital', 'KTHM College', 'Phoenix Mall'], $this->nearbyNames('city_id[]=1&city_id[]=2'));
         $this->assertSame([], $this->nearbyNames('city_id=99'));
     }

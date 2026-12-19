@@ -888,6 +888,22 @@ class VendorInventoryModuleTest extends TestCase
         $this->asVendor()->get(route('vendor.website'))->assertOk()->assertSee('Replace file (optional)');
     }
 
+    public function test_vendor_website_landmark_dropdown_has_a_search_box(): void
+    {
+        $this->makeMedia($this->vendor, ['latitude' => 20.0061, 'longitude' => 73.7379, 'media_title' => 'Near Site']);
+        $this->makeMedia($this->vendor, ['latitude' => 19.9000, 'longitude' => 73.7379, 'media_title' => 'Far Site']);
+        $site = route('vendor-site.show', $this->vendor->slug);
+
+        $this->asVendor()->get($site)->assertOk()->assertSee('aria-label="Search landmarks"', false)
+            ->assertSee('name="nearby_place" value=""', false)->assertSee('Near Site')->assertSee('Far Site');
+
+        // The picked landmark filters without a town and is still chosen on the results page.
+        $this->asVendor()->get($site . '?nearby_place=20.0063,73.7381&nearby_place_name=KTHM+%22College%22&nearby_distance=1000')->assertOk()
+            ->assertSee('name="nearby_place" value="20.0063,73.7381"', false)
+            ->assertSee('name="nearby_place_name" value="KTHM &quot;College&quot;"', false)
+            ->assertSee('Near Site')->assertDontSee('Far Site');
+    }
+
     public function test_vendor_tagline_shows_in_the_website_menu_bar(): void
     {
         $pages = [route('vendor-site.show', $this->vendor->slug), route('vendor-site.map', $this->vendor->slug), route('vendor-site.contact', $this->vendor->slug)];

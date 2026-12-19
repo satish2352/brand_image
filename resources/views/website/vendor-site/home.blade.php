@@ -97,6 +97,39 @@
             background: #fff; border: 1px solid #CBD5E1; border-radius: 10px; box-shadow: 0 12px 24px rgba(15, 23, 42, .15); }
         .vs-multi-menu label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 14px; cursor: pointer; }
         .vs-multi-menu label:hover { background: #FFF7ED; }
+        /* Nearby Landmark: a dropdown with its own search box. */
+        .vs-pick-ctl { position: relative; }
+        .vs-pick-btn { display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer; }
+        .vs-pick-btn:disabled { cursor: not-allowed; }
+        .vs-pick-btn > .fa-location-dot { color: #94A3B8; font-size: 13px; }
+        .vs-pick-btn > .fa-chevron-down { margin-left: auto; font-size: 12px; transition: transform .15s; }
+        .vs-pick-btn[aria-expanded="true"] { border-color: #F97316; box-shadow: 0 0 0 3px rgba(249, 115, 22, .15); }
+        .vs-pick-btn[aria-expanded="true"] > .fa-chevron-down { transform: rotate(180deg); }
+        .vs-pick.has-value .vs-pick-btn { padding-right: 58px; border-color: #FDBA74; font-weight: 600; }
+        .vs-pick.has-value .vs-pick-btn > .fa-location-dot { color: #F97316; }
+        .vs-pick.has-value .vs-pick-btn > .fa-chevron-down { position: absolute; right: 13px; }
+        .vs-pick-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .vs-pick-clear { position: absolute; right: 32px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
+            display: grid; place-items: center; background: #F1F5F9; color: #475569; font-size: 12px; cursor: pointer; }
+        .vs-pick-clear:hover { background: #FFEDD5; color: #C2410C; }
+        .vs-pick-clear[hidden] { display: none; }
+        .vs-pick-menu { position: absolute; top: calc(100% + 6px); z-index: 30; overflow: hidden; background: #fff; border: 1px solid #E2E8F0; border-radius: 14px; box-shadow: 0 18px 40px rgba(15, 23, 42, .18); }
+        .vs-pick-search { display: flex; align-items: center; gap: 10px; margin: 10px; padding: 0 12px; border: 1px solid #CBD5E1; border-radius: 10px; background: #F8FAFC; color: #64748B; font-size: 14px; }
+        .vs-pick-search:focus-within { border-color: #F97316; background: #fff; box-shadow: 0 0 0 3px rgba(249, 115, 22, .15); }
+        .vs-pick-search input { flex: 1; min-width: 0; min-height: 42px; border: 0; outline: 0; background: transparent; font: 500 14px 'Montserrat', sans-serif; color: #0F172A; }
+        .vs-pick-list { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; padding: 0 6px 6px; }
+        .vs-pick-town { position: sticky; top: 0; z-index: 1; padding: 7px 8px 5px; background: #fff; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #64748B; }
+        .vs-pick-opt { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 10px; cursor: pointer; }
+        .vs-pick-opt > i { flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: #FFF7ED; color: #EA580C; font-size: 13px; }
+        .vs-pick-opt > span { min-width: 0; }
+        .vs-pick-opt b { display: block; font-size: 14px; font-weight: 600; line-height: 1.3; color: #0F172A; overflow-wrap: anywhere; }
+        .vs-pick-opt small { font-size: 12px; color: #64748B; }
+        .vs-pick-opt mark { padding: 0; background: #FED7AA; color: inherit; border-radius: 2px; }
+        .vs-pick-opt.is-active { background: #FFF7ED; }
+        .vs-pick-opt[aria-selected="true"] > i { background: #F97316; color: #fff; }
+        .vs-pick-none { padding: 22px 16px 26px; text-align: center; font-size: 14px; color: #475569; }
+        .vs-pick-foot { padding: 9px 14px; border-top: 1px solid #F1F5F9; background: #F8FAFC; font-size: 12px; color: #64748B; }
+        @media (max-width: 640px) { .vs-pick-search input { font-size: 16px; } }
         .vs-muted-sm { display: block; padding: 6px 8px; font-size: 13px; color: #64748B; }
         .vs-range-track { position: relative; height: 44px; }
         .vs-range-track::before { content: ''; position: absolute; left: 0; right: 0; top: 20px; height: 4px; border-radius: 4px; background: #E2E8F0; }
@@ -164,9 +197,24 @@
             <div><label class="vs-label" for="f-town">Town</label>
                 <select id="f-town" name="city_id" class="vs-input"><option value="">Select Town</option>
                     @foreach ($towns as $t)<option value="{{ $t->id }}" data-parent="{{ $t->district_id }}" @selected(($filters['city_id'] ?? '') == $t->id)>{{ $t->city_name }}</option>@endforeach</select></div>
-            <div><label class="vs-label" for="f-near">Nearby Landmark</label>
-                <select id="f-near" name="nearby_place" class="vs-input" data-selected="{{ $filters['nearby_place'] ?? '' }}"><option value="">Select Landmark</option></select>
-                <input type="hidden" name="nearby_place_name" id="f-near-name" value="{{ $filters['nearby_place_name'] ?? '' }}"></div>
+            <div class="vs-pick" id="f-near">
+                <span class="vs-label" id="f-near-label">Nearby Landmark</span>
+                <div class="vs-pick-ctl">
+                    <button type="button" class="vs-input vs-pick-btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="f-near-label f-near-text">
+                        <i class="fa-solid fa-location-dot" aria-hidden="true"></i><span class="vs-pick-text" id="f-near-text">Select Landmark</span>
+                        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+                    <button type="button" class="vs-pick-clear" aria-label="Clear landmark" title="Clear" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                    <div class="vs-pick-menu" hidden>
+                        <div class="vs-pick-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                            <input type="text" role="combobox" aria-label="Search landmarks" aria-autocomplete="list" aria-expanded="true" aria-controls="f-near-list"
+                                autocomplete="off" spellcheck="false" maxlength="80" placeholder="Search hospital, college, mall…"></div>
+                        <div class="vs-pick-list" id="f-near-list" role="listbox" aria-label="Landmarks"></div>
+                        <div class="vs-pick-foot" role="status"></div>
+                    </div>
+                </div>
+                <input type="hidden" name="nearby_place" value="{{ $filters['nearby_place'] ?? '' }}">
+                <input type="hidden" name="nearby_place_name" value="{{ $filters['nearby_place_name'] ?? '' }}">
+            </div>
             <div><label class="vs-label" for="f-within">Within</label>
                 <select id="f-within" name="nearby_distance" class="vs-input">
                     @foreach ($o['distances'] as $m)<option value="{{ $m }}" @selected(($filters['nearby_distance'] ?? 1000) == $m)>{{ $m >= 1000 ? ($m / 1000) . ' km' : $m . ' m' }}</option>@endforeach</select></div>
@@ -396,47 +444,171 @@
             chain('#f-dis', '#f-town');
             chain('#f-town', '#f-area');
 
-            // Nearby Landmark: places around the chosen town, or around every town this vendor
-            // has, grouped by town, when none is chosen (sent with the page).
-            const nearby = JSON.parse(document.getElementById('vsNearby').textContent || '{}');
-            const near = $('#f-near'), nearName = $('#f-near-name'), within = $('#f-within'), town = $('#f-town');
-            function fillNearby() {
-                const groups = Array.from(town.options)
-                    .filter(t => t.value && (!town.value || t.value === town.value) && (nearby[t.value] || []).length)
-                    .map(t => ({ name: t.textContent, places: nearby[t.value] }));
-                const keep = near.value || near.dataset.selected;
-                let kept = false; // a place near two towns is listed under both: select it once
-                near.innerHTML = '';
-                const first = document.createElement('option');
-                first.value = '';
-                first.textContent = groups.length ? 'Select Landmark' : 'No nearby places saved';
-                near.appendChild(first);
-                groups.forEach(function (g) {
-                    let parent = near;
-                    if (groups.length > 1) {
-                        parent = document.createElement('optgroup');
-                        parent.label = g.name;
-                        near.appendChild(parent);
-                    }
-                    g.places.forEach(function (p) {
-                        const o = document.createElement('option');
-                        o.value = p.value; o.textContent = p.name; o.dataset.name = p.name;
-                        if (!kept && p.value === keep) o.selected = kept = true;
-                        parent.appendChild(o);
+            // Nearby Landmark: a searchable list of the places around the chosen town, or around
+            // every town this vendor has when none is chosen (sent with the page).
+            const town = $('#f-town'), within = $('#f-within');
+            (function () {
+                const nearby = JSON.parse(document.getElementById('vsNearby').textContent || '{}');
+                const box = $('#f-near'), ctl = box.querySelector('.vs-pick-ctl'), btn = box.querySelector('.vs-pick-btn'), text = box.querySelector('.vs-pick-text');
+                const clear = box.querySelector('.vs-pick-clear'), menu = box.querySelector('.vs-pick-menu'), input = menu.querySelector('input');
+                const list = box.querySelector('.vs-pick-list'), foot = box.querySelector('.vs-pick-foot');
+                const value = box.querySelector('[name=nearby_place]'), name = box.querySelector('[name=nearby_place_name]');
+                const MAX = 150; // rows drawn at once; searching reaches the rest
+                const ICONS = [[/hospital|clinic|health|doctor/i, 'fa-hospital'], [/school|college|universit|education/i, 'fa-graduation-cap'], [/mall|market|shop|store/i, 'fa-bag-shopping'],
+                    [/park|garden/i, 'fa-tree'], [/office|company|commercial|business/i, 'fa-building'], [/attraction|sight|touris|temple/i, 'fa-landmark']];
+                let groups = [], active = -1;
+
+                function loadGroups() {
+                    groups = Array.from(town.options)
+                        .filter(t => t.value && (!town.value || t.value === town.value) && (nearby[t.value] || []).length)
+                        .map(t => ({ town: t.textContent.trim(), places: nearby[t.value] }));
+                }
+
+                function show() {
+                    const has = !!value.value;
+                    text.textContent = has ? (name.value || 'Selected landmark') : (groups.length ? 'Select Landmark' : 'No nearby places saved');
+                    btn.title = has ? name.value : '';
+                    btn.disabled = !has && !groups.length;
+                    box.classList.toggle('has-value', has);
+                    clear.hidden = !has;
+                    within.disabled = !has;
+                }
+
+                function pick(place) {
+                    value.value = place ? place.value : '';
+                    name.value = place ? place.name : '';
+                    show();
+                }
+
+                // The text with every searched word marked, built from text nodes only.
+                function marked(el, str, words) {
+                    if (!words.length) { el.textContent = str; return el; }
+                    const re = new RegExp('(' + words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'ig');
+                    str.split(re).forEach(function (part, i) {
+                        if (!part) return;
+                        el.append(i % 2 ? Object.assign(document.createElement('mark'), { textContent: part }) : part);
                     });
+                    return el;
+                }
+
+                function draw() {
+                    const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+                    const rows = document.createDocumentFragment();
+                    let found = 0, drawn = 0, selected = -1;
+                    groups.forEach(function (g) {
+                        let headed = groups.length < 2;
+                        g.places.forEach(function (p) {
+                            const hay = (p.name + ' ' + (p.category || '') + ' ' + g.town).toLowerCase();
+                            if (!words.every(w => hay.includes(w))) return;
+                            found++;
+                            if (drawn >= MAX) return;
+                            if (!headed) {
+                                headed = true;
+                                rows.append(Object.assign(document.createElement('div'), { className: 'vs-pick-town', textContent: g.town }));
+                            }
+                            const opt = document.createElement('div'), icon = document.createElement('i'), label = document.createElement('span');
+                            const on = p.value === value.value && p.name === name.value && selected < 0;
+                            if (on) selected = drawn;
+                            opt.className = 'vs-pick-opt';
+                            opt.id = 'f-near-opt-' + drawn++;
+                            opt.setAttribute('role', 'option');
+                            opt.setAttribute('aria-selected', String(on));
+                            opt.place = p;
+                            icon.className = 'fa-solid ' + (ICONS.find(([re]) => re.test(p.category || '')) || [0, 'fa-location-dot'])[1];
+                            icon.setAttribute('aria-hidden', 'true');
+                            label.append(marked(document.createElement('b'), p.name, words));
+                            if (p.category) label.append(marked(document.createElement('small'), p.category, words));
+                            opt.append(icon, label);
+                            rows.append(opt);
+                        });
+                    });
+                    if (!found) {
+                        rows.append(Object.assign(document.createElement('div'), { className: 'vs-pick-none', textContent: 'No landmark matches “' + input.value.trim() + '”. Try a shorter name.' }));
+                    }
+                    list.replaceChildren(rows);
+                    list.scrollTop = 0;
+                    foot.textContent = found > drawn ? 'Showing ' + drawn + ' of ' + found.toLocaleString('en-IN') + ' places. Type to find the rest.'
+                        : found + (found === 1 ? ' place' : ' places');
+                    activate(words.length ? 0 : selected);
+                }
+
+                function options() { return list.querySelectorAll('.vs-pick-opt'); }
+
+                function activate(i) {
+                    const opts = options();
+                    active = opts.length ? Math.min(i, opts.length - 1) : -1;
+                    opts.forEach((o, n) => o.classList.toggle('is-active', n === active));
+                    if (active < 0) { input.removeAttribute('aria-activedescendant'); return; }
+                    input.setAttribute('aria-activedescendant', opts[active].id);
+                    // Scroll the list only, never the page, and keep clear of the town heading.
+                    const o = opts[active], head = groups.length > 1 ? 30 : 0;
+                    if (o.offsetTop - head < list.scrollTop + list.offsetTop) list.scrollTop = o.offsetTop - list.offsetTop - head;
+                    else if (o.offsetTop + o.offsetHeight > list.scrollTop + list.offsetTop + list.clientHeight) list.scrollTop = o.offsetTop + o.offsetHeight - list.offsetTop - list.clientHeight;
+                }
+
+                // At least 340px wide (the whole filter box on phones), kept inside the filter box.
+                function place() {
+                    const f = form.getBoundingClientRect(), c = ctl.getBoundingClientRect(), pad = parseFloat(getComputedStyle(form).paddingLeft);
+                    const from = f.left + pad, room = f.width - 2 * pad;
+                    const width = window.innerWidth <= 640 ? room : Math.min(room, Math.max(c.width, 340));
+                    menu.style.width = width + 'px';
+                    menu.style.left = Math.max(from, Math.min(c.left, from + room - width)) - c.left + 'px';
+                }
+
+                function open() {
+                    if (!menu.hidden || btn.disabled || !groups.length) return;
+                    menu.hidden = false;
+                    btn.setAttribute('aria-expanded', 'true');
+                    input.value = '';
+                    place();
+                    draw();
+                    input.focus({ preventScroll: true });
+                    menu.scrollIntoView({ block: 'nearest' });
+                }
+
+                function close(refocus) {
+                    if (menu.hidden) return;
+                    menu.hidden = true;
+                    btn.setAttribute('aria-expanded', 'false');
+                    if (refocus) btn.focus();
+                }
+
+                btn.addEventListener('click', () => menu.hidden ? open() : close(true));
+                btn.addEventListener('keydown', function (e) { if (e.key === 'ArrowDown') { e.preventDefault(); open(); } });
+                clear.addEventListener('click', function () { pick(null); close(); btn.focus(); });
+                input.addEventListener('input', draw);
+                input.addEventListener('keydown', function (e) {
+                    if (e.key === 'ArrowDown') { e.preventDefault(); activate(active + 1); }
+                    else if (e.key === 'ArrowUp') { e.preventDefault(); activate(Math.max(0, active - 1)); }
+                    else if (e.key === 'Enter') { // choose, never submit the form from here
+                        e.preventDefault();
+                        if (active >= 0) { pick(options()[active].place); close(true); }
+                    }
+                    else if (e.key === 'Escape') { e.preventDefault(); close(true); }
+                    else if (e.key === 'Tab') { close(); }
                 });
-                near.disabled = !groups.length;
-                near.dataset.selected = '';
-                syncNearName();
-            }
-            function syncNearName() {
-                const o = near.selectedOptions[0];
-                nearName.value = o && o.value ? o.dataset.name : '';
-                within.disabled = !near.value;
-            }
-            town.addEventListener('change', fillNearby);
-            near.addEventListener('change', syncNearName);
-            fillNearby();
+                list.addEventListener('mousemove', function (e) {
+                    const o = e.target.closest('.vs-pick-opt');
+                    if (o && !o.classList.contains('is-active')) { options().forEach(x => x.classList.toggle('is-active', x === o)); active = Array.prototype.indexOf.call(options(), o); }
+                });
+                list.addEventListener('click', function (e) {
+                    const o = e.target.closest('.vs-pick-opt');
+                    if (o) { pick(o.place); close(true); }
+                });
+                document.addEventListener('click', function (e) { if (!box.contains(e.target)) close(); });
+                window.addEventListener('resize', function () { if (!menu.hidden) place(); });
+
+                // A town narrows the list; a landmark from another town is cleared.
+                town.addEventListener('change', function () {
+                    close();
+                    loadGroups();
+                    const stays = groups.some(g => g.places.some(p => p.value === value.value));
+                    if (value.value && !stays) pick(null); else show();
+                });
+
+                loadGroups();
+                show();
+            })();
 
             // Landmarks: checkbox dropdown.
             const lm = document.getElementById('f-lm'), lmBtn = lm.querySelector('.vs-multi-btn'), lmMenu = lm.querySelector('.vs-multi-menu'), lmText = lm.querySelector('.vs-multi-text');

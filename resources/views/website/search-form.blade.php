@@ -162,6 +162,138 @@
         padding: 8px 12px;
     }
 
+    /* ===== Nearby Landmark dropdown: icon, name, then type and town (same look
+       as the vendor websites). ===== */
+    .near-dropdown.select2-dropdown {
+        min-width: min(340px, calc(100vw - 64px));
+        margin-top: 6px;
+        overflow: hidden;
+        border: 1px solid #E2E8F0 !important;
+        border-radius: 14px !important;
+        box-shadow: 0 18px 40px rgba(15, 23, 42, .18);
+    }
+
+    .near-dropdown .select2-search--dropdown {
+        padding: 10px;
+    }
+
+    .near-dropdown .select2-search--dropdown .select2-search__field {
+        height: 44px;
+        padding: 0 12px 0 38px;
+        font-size: 14px;
+        color: #0F172A;
+        background: #F8FAFC url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='%2364748B' viewBox='0 0 16 16'%3E%3Cpath d='M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0'/%3E%3C/svg%3E") no-repeat 13px center / 14px;
+    }
+
+    .near-dropdown .select2-search--dropdown .select2-search__field:focus {
+        background-color: #FFFFFF;
+        box-shadow: 0 0 0 3px rgba(249, 115, 22, .15);
+    }
+
+    .near-dropdown .select2-results__options {
+        padding: 0 6px 6px;
+    }
+
+    .near-dropdown .select2-results__option {
+        padding: 7px 8px;
+        border-radius: 10px;
+        font-size: 14px;
+    }
+
+    .near-dropdown .select2-results__option--highlighted[aria-selected],
+    .near-dropdown .select2-results__option[aria-selected=true] {
+        background-color: #FFF7ED !important;
+        color: #0F172A !important;
+        font-weight: 400;
+    }
+
+    .near-opt {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .near-opt > i {
+        flex: none;
+        width: 32px;
+        height: 32px;
+        border-radius: 9px;
+        display: grid;
+        place-items: center;
+        background: #FFF7ED;
+        color: #EA580C;
+        font-size: 14px;
+    }
+
+    .near-dropdown .select2-results__option--highlighted .near-opt > i {
+        background: #FFEDD5;
+    }
+
+    .near-dropdown [aria-selected=true] .near-opt > i {
+        background: #F97316;
+        color: #FFFFFF;
+    }
+
+    .near-opt > span {
+        min-width: 0;
+    }
+
+    .near-opt b {
+        display: block;
+        font-weight: 600;
+        line-height: 1.3;
+        overflow-wrap: anywhere;
+    }
+
+    .near-opt small {
+        font-size: 12px;
+        color: #64748B;
+    }
+
+    .near-opt mark {
+        padding: 0;
+        border-radius: 2px;
+        background: #FED7AA;
+        color: inherit;
+    }
+
+    /* The closed field: the clear button sits on the right, beside the arrow. */
+    #nearby_place_wrapper .select2-selection__rendered {
+        flex: 1;
+        min-width: 0;
+        padding-right: 6px !important;
+    }
+
+    #nearby_place_wrapper .select2-selection__clear {
+        order: 2;
+        flex: none;
+        width: 22px;
+        height: 22px;
+        margin: 0 14px 0 0;
+        padding: 0;
+        border-radius: 50%;
+        background: #F1F5F9;
+        color: #475569;
+        font-size: 15px;
+        line-height: 20px;
+        text-align: center;
+    }
+
+    #nearby_place_wrapper .select2-selection__clear:hover {
+        background: #FFEDD5;
+        color: #C2410C;
+    }
+
+    #nearby_place_wrapper .select2-selection__clear + .select2-selection__rendered {
+        font-weight: 600;
+    }
+
+    @media (max-width: 640px) {
+        .near-dropdown .select2-search--dropdown .select2-search__field {
+            font-size: 16px; /* smaller text makes phones zoom in */
+        }
+    }
+
     /* Fix date input height */
     .media-search-card input[type="date"] {
         height: 44px;
@@ -1351,11 +1483,48 @@
             return town ? [town] : lockedTowns;
         }
 
+        const icons = [[/hospital|clinic|health|doctor/i, 'bi-hospital'], [/school|college|universit|education/i, 'bi-mortarboard-fill'], [/mall|market|shop|store/i, 'bi-bag-fill'],
+            [/park|garden/i, 'bi-tree-fill'], [/office|company|commercial|business/i, 'bi-building'], [/attraction|sight|touris|temple/i, 'bi-bank2']];
+
+        // The text with every searched word marked, built from text nodes only.
+        function marked(el, str, words) {
+            if (!words.length) { el.textContent = str; return el; }
+            const re = new RegExp('(' + words.map(function (w) { return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|') + ')', 'ig');
+            str.split(re).forEach(function (part, i) {
+                if (part) el.append(i % 2 ? Object.assign(document.createElement('mark'), { textContent: part }) : part);
+            });
+            return el;
+        }
+
+        function searchBox() {
+            return document.querySelector('.near-dropdown .select2-search__field');
+        }
+
+        // One row of the list: icon, name, then type and town.
+        function row(place) {
+            if (!place.id || !place.name) return place.text;
+            const words = (searchBox() ? searchBox().value : '').trim().split(/\s+/).filter(Boolean);
+            const icon = (icons.find(function (i) { return i[0].test(place.category || ''); }) || [0, 'bi-geo-alt-fill'])[1];
+            const opt = document.createElement('span'), label = document.createElement('span');
+            opt.className = 'near-opt';
+            opt.append(Object.assign(document.createElement('i'), { className: 'bi ' + icon }), label);
+            label.append(marked(document.createElement('b'), place.name, words));
+            if (place.detail) label.append(marked(document.createElement('small'), place.detail, words));
+            return $(opt);
+        }
+
+        // The closed field: the name only (Select2 escapes it).
+        function picked(place) {
+            return place.name || $.trim(place.text);
+        }
+
         $place.select2({
             width: '100%',
             placeholder: 'Select Landmark',
             allowClear: true,
-            dropdownCssClass: 'bi-orange-dropdown',
+            dropdownCssClass: 'bi-orange-dropdown near-dropdown',
+            templateResult: row,
+            templateSelection: picked,
             ajax: {
                 url: url,
                 dataType: 'json',
@@ -1367,14 +1536,22 @@
             language: {
                 searching: function () { return 'Searching…'; },
                 loadingMore: function () { return 'Loading more…'; },
-                noResults: function () { return 'No landmark found'; }
+                noResults: function () { return 'No landmark found. Try a shorter name.'; }
             }
         });
 
         // Select2 does not focus its search box with this jQuery version; let people type at once.
         $place.on('select2:open', function () {
-            const box = document.querySelector('.select2-container--open .select2-search__field');
-            if (box) { box.placeholder = 'Type a place name'; box.focus(); }
+            const box = searchBox();
+            if (!box) return;
+            box.placeholder = 'Search hospital, college, mall…';
+            box.focus();
+
+            // The list is wider than its field: keep it inside the search card.
+            const drop = box.closest('.near-dropdown');
+            drop.style.marginLeft = '';
+            const edge = $place.closest('.media-search-card')[0].getBoundingClientRect().right - 16;
+            drop.style.marginLeft = Math.min(0, edge - drop.getBoundingClientRect().right) + 'px';
         });
 
         $place.on('change', function () {

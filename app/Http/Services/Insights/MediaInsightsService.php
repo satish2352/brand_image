@@ -522,14 +522,15 @@ class MediaInsightsService
     /**
      * One page of "Nearby Landmark" options for the search form, A–Z, in the
      * shape Select2 expects. No town is needed: without one every town's places
-     * are offered, each labelled with its town. Never calls the provider.
+     * are offered, each labelled with its town. Every typed word must be in the
+     * name, the type or the town ("hospital nashik"). Never calls the provider.
      *
      * @param  int[]  $cityIds  only these towns; empty = all towns
-     * @return array{results: array<int, array{id: string, text: string, name: string}>, pagination: array{more: bool}}
+     * @return array{results: array<int, array{id: string, text: string, name: string, category: string, detail: string}>, pagination: array{more: bool}}
      */
     public function nearbyPlaceOptions(array $cityIds = [], string $term = '', int $page = 1): array
     {
-        $term = trim($term);
+        $words = preg_split('/\s+/u', trim($term), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         $skip = (max(1, $page) - 1) * self::PLACE_OPTIONS_PER_PAGE;
         $seen = [];
         $results = [];
@@ -542,13 +543,18 @@ class MediaInsightsService
         for ($at = 0; $at < $length; $at = $end + 1) {
             $end = strpos($index, "\n", $at);
             $row = substr($index, $at, $end - $at);
-            if ($term !== '' && stripos($row, $term) === false) {
+            if ($words && stripos($row, $words[0]) === false) {
                 continue;
             }
             [$name, $category, $cityId, $town, $value] = explode("\t", $row);
 
-            if (($cityIds && !in_array((int) $cityId, $cityIds, true)) || ($term !== '' && stripos($name, $term) === false)) {
+            if ($cityIds && !in_array((int) $cityId, $cityIds, true)) {
                 continue;
+            }
+            foreach ($words as $word) {
+                if (stripos("{$name} {$category} {$town}", $word) === false) {
+                    continue 2;
+                }
             }
             // A place between two towns is in the index once for each.
             if (isset($seen[$name . $value])) {
@@ -563,10 +569,13 @@ class MediaInsightsService
                 $more = true;
                 break;
             }
+            $townLabel = count($cityIds) !== 1 ? $town : '';
             $results[] = [
-                'id'   => $value,
-                'text' => $name . ($category !== '' ? " ({$category})" : '') . (count($cityIds) !== 1 && $town !== '' ? " – {$town}" : ''),
-                'name' => $name,
+                'id'       => $value,
+                'text'     => $name . ($category !== '' ? " ({$category})" : '') . ($townLabel !== '' ? " – {$townLabel}" : ''),
+                'name'     => $name,
+                'category' => $category,
+                'detail'   => implode(' · ', array_filter([$category, $townLabel])),
             ];
         }
 
