@@ -86,12 +86,18 @@
                         <li>Add the points (1 to 10).</li>
                     </ol>
                     <h5>Premium Location Rating (out of 10): from nearby places (Geoapify / TomTom)</h5>
+                    @php
+                        // The same steps as MediaScoringService::premiumLocation(): 75%, 40% and 10% of the places asked for.
+                        $ivSource = config('services.insights.places_provider') === 'tomtom' ? 'tomtom' : 'geoapify';
+                        $ivPlaces = max(1, (int) config("services.{$ivSource}.limit", 60));
+                        $ivFrom = fn (int $percent) => intdiv($ivPlaces * $percent + 99, 100);
+                    @endphp
                     <ol>
-                        <li>How many places are within 1 km: up to 3 points.</li>
-                        <li>How many different kinds of place: up to 2 points.</li>
-                        <li>Premium places nearby (malls, hotels, showrooms, banks, IT parks…): up to 2 points.</li>
-                        <li>When the source gives ratings and reviews: up to 3 and 2 more points.</li>
-                        <li>Points earned ÷ points possible × 10. Needs at least 3 nearby places.</li>
+                        <li>Number of places within {{ config("services.{$ivSource}.radius", 1000) / 1000 }} km: {{ $ivFrom(75) }} or more = 3, {{ $ivFrom(40) }}+ = 2, {{ $ivFrom(10) }}+ = 1, fewer = 0.</li>
+                        <li>Different kinds of place (hospitals, schools, offices…): 4 or more = 2, 2 or 3 = 1, only one = 0.</li>
+                        <li>Premium places (malls, hotels, showrooms, banks, IT parks…): 3 or more = 2, 1 or 2 = 1, none = 0.</li>
+                        <li>Add the points (7 at most), then ÷ 7 × 10. Example: 2 + 1 + 1 = 4 points, and 4 ÷ 7 × 10 = <b>5.7</b>.</li>
+                        <li>At least 3 nearby places are needed. With fewer, no rating is shown.</li>
                     </ol>
                     <h5>Audience Type: from nearby places</h5>
                     <ol>
