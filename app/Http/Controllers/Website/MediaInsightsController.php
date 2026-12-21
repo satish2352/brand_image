@@ -121,8 +121,8 @@ class MediaInsightsController extends Controller
     /**
      * GET — the Nearby Landmark options on the search form: places the provider
      * already returned for our hoardings, read from our own data (no API
-     * request). `q` searches by name, `page` loads more; `city_id` (one or
-     * several) narrows to those towns and is optional.
+     * request). `q` searches, `page` loads more. Optional and narrowing:
+     * `city_id` (one or several towns), else `district_id`, else `state_id`.
      */
     public function nearbyPlaces(\Illuminate\Http\Request $request): JsonResponse
     {
@@ -130,11 +130,14 @@ class MediaInsightsController extends Controller
         $term = $request->query('q');
 
         try {
-            return response()->json($this->insights->nearbyPlaceOptions(
-                $cityIds,
-                is_string($term) ? mb_substr($term, 0, 100) : '',
-                (int) $request->query('page', 1)
-            ));
+            $scope = count($cityIds) > 1 ? [$cityIds, []]   // a shared shortlist's towns
+                : app(\App\Http\Services\Insights\LandmarkResults::class)->scope(['city_id' => $cityIds[0] ?? 0] + $request->only('district_id', 'state_id'));
+            if ($scope === null) {
+                return response()->json(['results' => [], 'pagination' => ['more' => false]]);
+            }
+
+            return response()->json($this->insights->nearbyPlaceOptions($scope[0], is_string($term) ? mb_substr($term, 0, 100) : '',
+                (int) $request->query('page', 1), $scope[1]));
         } catch (Throwable $e) {
             Log::warning('Nearby places failed', ['city_ids' => $cityIds, 'message' => $e->getMessage()]);
 

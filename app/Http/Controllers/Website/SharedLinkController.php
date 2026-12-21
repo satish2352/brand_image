@@ -226,6 +226,7 @@ class SharedLinkController extends Controller
             'mediaList'  => $mediaList,
             'mapMedia'   => $mapMedia,
             'filters'    => $filters,
+            'landmarks'  => app(\App\Http\Services\Insights\LandmarkResults::class)->panel($filters, $mediaList),
             'biScope'    => $scope,
             'areaTypes'  => collect($scope['options']['areatype_id'])
                 ->map(fn($name, $id) => (object) ['id' => $id, 'areatype_name' => $name])

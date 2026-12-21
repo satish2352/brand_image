@@ -904,6 +904,62 @@ class VendorInventoryModuleTest extends TestCase
             ->assertSee('Near Site')->assertDontSee('Far Site');
     }
 
+    public function test_vendor_website_landmark_search_covers_the_vendors_districts_only(): void
+    {
+        config(['cache.stores.file' => ['driver' => 'array']]);   // never the real saved list
+        $media = $this->makeMedia($this->vendor, ['latitude' => 20.0061, 'longitude' => 73.7379]);
+        $list = fn(int $district, array $places) => \App\Models\PlaceResult::updateOrCreate(['location_key' => "district:{$district}"],
+            ['provider' => 'geoapify', 'query' => 'x', 'latitude' => 20, 'longitude' => 73, 'places' => $places, 'place_count' => count($places)]);
+        $list($media->district_id, [['title' => 'Zz Test College', 'category' => 'College', 'town' => 'Far Village', 'lat' => 20.5, 'lng' => 74.5]]);
+        $list(999999, [['title' => 'Zz Test College Elsewhere', 'category' => 'College', 'town' => 'Other', 'lat' => 21.5, 'lng' => 75.5]]);
+
+        $url = route('vendor-site.landmarks', $this->vendor->slug);
+        $names = fn(string $query) => array_column($this->asVendor()->getJson($url . '?' . $query)->assertOk()->json('results'), 'name');
+
+        // Same access as the website itself: verified visitors, the vendor, Brand Adda admins.
+        $this->getJson($url . '?q=zz')->assertForbidden();
+
+        $this->assertSame(['Zz Test College'], $names('q=zz+test+collage'));
+        $this->assertSame(['Zz Test College'], $names("q=zz+test&state_id={$media->state_id}&district_id={$media->district_id}"));
+        $this->assertSame([], $names("q=zz+test&city_id={$media->city_id}"));   // it stands in another town
+        $this->assertSame([], $names('q=zz+test&district_id=999999'));          // the vendor has no media there
+    }
+
+    public function test_results_list_every_matching_landmark_with_its_hoardings(): void
+    {
+        config(['cache.stores.file' => ['driver' => 'array'], 'portal_access.gate_enabled' => false]);
+        $near = $this->makeMedia($this->vendor, ['latitude' => 20.5061, 'longitude' => 74.5379, 'media_title' => 'Zz Beside School']);
+        $far = $this->makeMedia($this->vendor, ['latitude' => 20.9000, 'longitude' => 74.9000, 'media_title' => 'Zz Far From School']);
+        $other = $this->makeMedia($this->otherVendor, ['latitude' => 20.5062, 'longitude' => 74.5379, 'media_title' => 'Zz Other Vendor Site']);
+        \App\Models\PlaceResult::updateOrCreate(['location_key' => "district:{$near->district_id}"], ['provider' => 'geoapify', 'query' => 'x', 'latitude' => 20, 'longitude' => 73, 'place_count' => 2, 'places' => [
+            ['title' => 'Zz Alpha <School>', 'category' => 'School', 'town' => 'Far Village', 'lat' => 20.5088, 'lng' => 74.5379],   // 300 m from two hoardings
+            ['title' => 'Zz Beta School', 'category' => 'School', 'town' => 'Far Village', 'lat' => 20.2, 'lng' => 74.2],
+        ]]);
+        $query = ['state_id' => $near->state_id, 'district_id' => $near->district_id, 'nearby_place' => 'all:zz school', 'nearby_place_name' => 'All “zz school”', 'nearby_distance' => 1000];
+
+        // The vendor's website: both schools, only this vendor's hoardings.
+        $this->asVendor()->get(route('vendor-site.show', $this->vendor->slug) . '?' . http_build_query($query))->assertOk()
+            ->assertSee('“zz school”: 2 landmarks')->assertSee('1 has hoardings within 1 km.')->assertSee('Powered by Geoapify')
+            ->assertSee('Zz Alpha &lt;School&gt;', false)->assertDontSee('Zz Alpha <School>', false)->assertSee('Zz Beta School')->assertSee('None within 1 km')
+            ->assertSee('Zz Beside School')->assertSee('300 m away')->assertSee(route('vendor-site.media', [$this->vendor->slug, $near->id]))
+            ->assertDontSee('Zz Far From School')->assertDontSee('Zz Other Vendor Site');
+
+        // The main website: every vendor's hoardings near them.
+        $this->flushSession();
+        $this->post(route('website.search'), $query)->assertOk()
+            ->assertSee('“zz school”: 2 landmarks')->assertSee('2 hoardings')->assertSee('Zz Beside School')->assertSee('Zz Other Vendor Site')
+            ->assertSee(route('website.media-details', base64_encode($other->id)))->assertDontSee('Zz Far From School');
+
+        // No hoarding close enough: the schools are still listed, with what to do.
+        $this->post(route('website.search'), ['nearby_place' => 'all:zz beta school', 'nearby_distance' => 500] + $query)->assertOk()
+            ->assertSee('“zz beta school”: 1 landmark')->assertSee('None has a hoarding within 500 m')->assertSee('Zz Beta School');
+
+        // One landmark: its distance to each hoarding.
+        $this->post(route('website.search'), ['nearby_place' => '20.5088,74.5379', 'nearby_place_name' => 'Zz Alpha School'] + $query)->assertOk()
+            ->assertSee('Zz Alpha School')->assertSee('2 hoardings within 1 km.')->assertSee('300 m away');
+        $this->assertNotNull($far);
+    }
+
     public function test_vendor_tagline_shows_in_the_website_menu_bar(): void
     {
         $pages = [route('vendor-site.show', $this->vendor->slug), route('vendor-site.map', $this->vendor->slug), route('vendor-site.contact', $this->vendor->slug)];

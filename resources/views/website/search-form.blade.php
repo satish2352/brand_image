@@ -250,6 +250,11 @@
         color: #64748B;
     }
 
+    .near-all > i {
+        background: #EDE9FE;
+        color: #6D28D9;
+    }
+
     .near-opt mark {
         padding: 0;
         border-radius: 2px;
@@ -1469,8 +1474,8 @@
 
 <script>
     /* ===== Nearby Landmark: searched in the saved nearby-places data as the
-       visitor types (no provider call). Works without a town; a chosen town
-       only narrows the list. ===== */
+       visitor types (no provider call). Works on its own; a chosen state,
+       district or town only narrows the list. ===== */
     $(function () {
         const url = "{{ route('ajax.nearby-places') }}";
         const $place = $('#nearby_place');
@@ -1478,9 +1483,13 @@
         // A shared shortlist covering several towns has none selected: offer just those towns.
         const lockedTowns = @json(array_keys($biLocked['city_id'] ?? []));
 
-        function towns() {
+        const college = @json(\App\Http\Services\Insights\MediaInsightsService::COLLEGE_SPELLINGS); // typed spellings of "college"
+
+        // Where to look: the chosen town, else the district, else the state.
+        function where() {
             const town = $('#city_id').val();
-            return town ? [town] : lockedTowns;
+            if (town || lockedTowns.length) return { city_id: town ? [town] : lockedTowns };
+            return { district_id: $('#district_id').val() || '', state_id: $('#state_id').val() || '' };
         }
 
         const icons = [[/hospital|clinic|health|doctor/i, 'bi-hospital'], [/school|college|universit|education/i, 'bi-mortarboard-fill'], [/mall|market|shop|store/i, 'bi-bag-fill'],
@@ -1503,11 +1512,18 @@
         // One row of the list: icon, name, then type and town.
         function row(place) {
             if (!place.id || !place.name) return place.text;
-            const words = (searchBox() ? searchBox().value : '').trim().split(/\s+/).filter(Boolean);
-            const icon = (icons.find(function (i) { return i[0].test(place.category || ''); }) || [0, 'bi-geo-alt-fill'])[1];
+            const words = (searchBox() ? searchBox().value : '').trim().split(/\s+/).filter(Boolean)
+                .map(function (w) { return college.includes(w.toLowerCase()) ? 'college' : w; });
+            const icon = place.total ? 'bi-list-ul' : (icons.find(function (i) { return i[0].test(place.category || ''); }) || [0, 'bi-geo-alt-fill'])[1];
             const opt = document.createElement('span'), label = document.createElement('span');
             opt.className = 'near-opt';
             opt.append(Object.assign(document.createElement('i'), { className: 'bi ' + icon }), label);
+            if (place.total) { // the "Show all" choice
+                opt.classList.add('near-all');
+                label.append(Object.assign(document.createElement('b'), { textContent: place.text }),
+                    Object.assign(document.createElement('small'), { textContent: 'List them with the hoardings near each' }));
+                return $(opt);
+            }
             label.append(marked(document.createElement('b'), place.name, words));
             if (place.detail) label.append(marked(document.createElement('small'), place.detail, words));
             return $(opt);
@@ -1530,7 +1546,10 @@
                 dataType: 'json',
                 delay: 250, // debounce keystrokes
                 data: function (params) {
-                    return { q: params.term || '', page: params.page || 1, city_id: towns() };
+                    return $.extend({ q: params.term || '', page: params.page || 1 }, where());
+                },
+                processResults: function (d) { // `all` = every place matching the text, as the first choice
+                    return { results: d.all ? [d.all].concat(d.results) : d.results, pagination: d.pagination };
                 }
             },
             language: {
@@ -1559,14 +1578,14 @@
             $name.val(picked && picked.id ? (picked.name || $.trim(picked.text)) : '');
         });
 
-        // A town picked after the landmark: keep the landmark if it is in that town.
-        $(document).on('change', '#city_id', function () {
+        // A place picked after the landmark: keep the landmark if it is there.
+        $(document).on('change', '#state_id, #district_id, #city_id', function () {
             const value = $place.val();
-            if (!this.value || !value) return;
+            if (!this.value || !value || value.indexOf('all:') === 0) return; // "all" follows the new place
 
-            $.get(url, { q: $name.val(), city_id: [this.value] }, function (found) {
-                const inTown = found.results.some(function (p) { return p.id === value; });
-                if (!inTown && $place.val() === value) $place.val(null).trigger('change');
+            $.get(url, $.extend({ q: $name.val() }, where()), function (found) {
+                const there = found.results.some(function (p) { return p.id === value; });
+                if (!there && $place.val() === value) $place.val(null).trigger('change');
             });
         });
     });

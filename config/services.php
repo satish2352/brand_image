@@ -86,6 +86,10 @@ return [
             . 'commercial.shopping_mall,commercial.marketplace,building.commercial,'
             . 'healthcare.hospital,healthcare.clinic_or_praxis,leisure.park,'
             . 'tourism.attraction,tourism.sights'),
+        // Whole-district lists for the Nearby Landmark search (insights:district-places):
+        // what to list (empty = the same types as 'categories'), and the days a list is kept.
+        'district_categories' => env('GEOAPIFY_DISTRICT_CATEGORIES'),
+        'district_cache_days' => (int) env('GEOAPIFY_DISTRICT_CACHE_DAYS', 90),
         'lang'              => env('GEOAPIFY_LANG', 'en'),
         // Our own ceiling per calendar day (free plan: 3,000 credits/day).
         // Kept below the plan so manual refreshes always have headroom.

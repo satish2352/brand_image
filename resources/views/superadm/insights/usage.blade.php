@@ -8,7 +8,7 @@
             'quota_blocked' => ['#FEF3C7', '#92400E'], 'quota_exceeded' => ['#FEE2E2', '#991B1B'], 'disabled' => ['#F1F5F9', '#334155'],
             'not_configured' => ['#F1F5F9', '#334155'], 'missing_location' => ['#F1F5F9', '#334155'],
         ];
-        $sourceLabel = ['scheduler' => 'Daily run', 'viewer' => 'Page view', 'admin' => 'Super Admin', 'admin_batch' => 'Run now', 'job' => 'Daily run'];
+        $sourceLabel = ['scheduler' => 'Daily run', 'viewer' => 'Page view', 'admin' => 'Super Admin', 'admin_batch' => 'Run now', 'job' => 'Daily run', 'district' => 'District landmarks'];
         $on = fn ($k) => $settings[$k] ? 'checked' : '';
     @endphp
     <style>

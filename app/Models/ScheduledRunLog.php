@@ -16,6 +16,7 @@ class ScheduledRunLog extends Model
     public const TASK_LABELS = [
         'places'          => 'Places run',
         'traffic'         => 'Traffic run',
+        'district-places' => 'District landmarks run',
         'prune-vendor'    => 'Clean-up: vendor activity log',
         'prune-notify'    => 'Clean-up: notifications',
         'prune-api-log'   => 'Clean-up: API request log',

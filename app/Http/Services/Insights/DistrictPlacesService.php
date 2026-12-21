@@ -1,0 +1,155 @@
+<?php
+
+namespace App\Http\Services\Insights;
+
+use App\Models\ApiUsageLog;
+use App\Models\PlaceResult;
+use App\Support\ApiControl;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
+
+/**
+ * All landmarks of a whole district (the same types as near hoardings: colleges,
+ * hospitals, malls, parks …), so the "Nearby Landmark" search can list every one
+ * and not only those within 1 km of a hoarding.
+ *
+ * Always from Geoapify, which can search inside a district's boundary. Saved in
+ * place_results as "district:{id}", and "district:{id}:2" and on for a long list,
+ * kept for services.geoapify.district_cache_days. Uses the same daily credit limit, lock
+ * and request log as the hoardings' own places (log source "district").
+ */
+class DistrictPlacesService
+{
+    public const SOURCE = 'district';
+
+    /** Places per place_results row, about 350 KB: safe for a 1 MB max_allowed_packet. */
+    public const PER_ROW = 3000;
+
+    public function __construct(
+        private GeoapifyPlacesService $geoapify,
+        private MediaInsightsService $insights,
+    ) {}
+
+    public static function key(int $districtId): string
+    {
+        return 'district:' . $districtId;
+    }
+
+    /** Districts with active hoardings whose list is missing, old or of other categories; most hoardings first. */
+    public function due(): Collection
+    {
+        $saved = PlaceResult::where('location_key', 'like', 'district:%')
+            ->where('query', $this->geoapify->districtCategories())
+            ->where('expires_at', '>', now())
+            ->pluck('location_key')
+            ->all();
+
+        return $this->districts()->reject(fn ($d) => in_array(self::key((int) $d->id), $saved, true))->values();
+    }
+
+    /** Every district with active hoardings, or just one. */
+    public function districts(?int $only = null): Collection
+    {
+        return DB::table('districts as d')
+            ->join('states as s', 's.id', '=', 'd.state_id')
+            ->join('media_management as m', 'm.district_id', '=', 'd.id')
+            ->where('m.is_deleted', 0)
+            ->where('m.is_active', 1)
+            ->when($only, fn ($q) => $q->where('d.id', $only))
+            ->groupBy('d.id', 'd.district_name', 's.state_name')
+            ->orderByRaw('COUNT(*) DESC')
+            ->get(['d.id', 'd.district_name', 's.state_name']);
+    }
+
+    /**
+     * Fetch and save one district's list, if the daily credits allow it.
+     *
+     * @param  object  $district  id, district_name, state_name
+     * @return array{status: string, message: string}
+     */
+    public function refresh(object $district): array
+    {
+        if (!$this->geoapify->isConfigured()) {
+            return ['status' => ApiUsageLog::NOT_CONFIGURED, 'message' => 'Geoapify API key is not configured on the server.'];
+        }
+        if (!ApiControl::enabled('geoapify')) {
+            return ['status' => ApiUsageLog::DISABLED, 'message' => 'Geoapify requests are turned off by Super Admin.'];
+        }
+
+        try {
+            // Same lock as the hoardings' places, so together they cannot pass the daily limit.
+            return Cache::lock('insights:geoapify:budget-lock', 1200)->block(30, fn () => $this->fetch($district));
+        } catch (LockTimeoutException) {
+            return ['status' => 'busy', 'message' => 'Another Geoapify refresh is in progress.'];
+        }
+    }
+
+    private function fetch(object $district): array
+    {
+        $quota = $this->insights->quota($this->geoapify);
+        if ($quota['paused'] || $quota['remaining'] < GeoapifyPlacesService::DISTRICT_MAX_COST) {
+            return ['status' => ApiUsageLog::QUOTA_BLOCKED, 'message' => $quota['paused']
+                ? 'Geoapify is paused for a few minutes after refusing a request.'
+                : "Not enough Geoapify credits left today ({$quota['remaining']}); a district needs up to " . GeoapifyPlacesService::DISTRICT_MAX_COST . '.'];
+        }
+
+        $res = $this->geoapify->district($district->district_name, $district->state_name);
+        $this->log($district, $res);
+
+        if (!$res['ok']) {
+            if ($res['quota_exceeded']) {
+                $this->insights->pause($this->geoapify);
+            }
+
+            return ['status' => $res['quota_exceeded'] ? ApiUsageLog::QUOTA_EXCEEDED : ApiUsageLog::FAILED, 'message' => (string) $res['error']];
+        }
+
+        DB::transaction(function () use ($district, $res) {
+            $key = self::key((int) $district->id);
+            PlaceResult::where('location_key', 'like', $key . ':%')->delete();   // the old list may have been longer
+
+            foreach (array_chunk($res['places'], self::PER_ROW) ?: [[]] as $i => $places) {
+                PlaceResult::updateOrCreate(['location_key' => $key . ($i ? ':' . ($i + 1) : '')], [
+                    'provider'    => $this->geoapify->name(),
+                    'query'       => $this->geoapify->districtCategories(),
+                    'latitude'    => $res['lat'],
+                    'longitude'   => $res['lng'],
+                    'radius_m'    => null,
+                    'places'      => $places,
+                    'place_count' => count($places),
+                    'fetched_at'  => now(),
+                    'expires_at'  => now()->addDays(max(1, (int) config('services.geoapify.district_cache_days', 90))),
+                ]);
+            }
+        });
+
+
+        return ['status' => ApiUsageLog::SUCCESS, 'message' => count($res['places']) . " landmarks ({$res['credits']} credits)"
+            . ($res['cut'] ? '; credit limit per district reached, some offices or other places are missing' : '')];
+    }
+
+    private function log(object $district, array $res): void
+    {
+        try {
+            ApiUsageLog::create([
+                'provider'         => $this->geoapify->name(),
+                'query'            => mb_substr($district->district_name . ' district: ' . $this->geoapify->districtCategories(), 0, 500),
+                'location_key'     => self::key((int) $district->id),
+                'status'           => $res['ok'] ? ApiUsageLog::SUCCESS : ($res['quota_exceeded'] ? ApiUsageLog::QUOTA_EXCEEDED : ApiUsageLog::FAILED),
+                'http_status'      => $res['http_status'],
+                'credits_consumed' => $res['credits'],
+                'result_count'     => count($res['places']),
+                'error_message'    => $res['error'] !== null ? mb_substr($res['error'], 0, 500) : null,
+                'duration_ms'      => $res['duration_ms'],
+                'source'           => self::SOURCE,
+                'requested_at'     => now(),
+            ]);
+        } catch (Throwable $e) {
+            Log::error('Could not write district places usage log: ' . $e->getMessage());
+        }
+    }
+}

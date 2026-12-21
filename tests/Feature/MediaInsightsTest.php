@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Services\Insights\InsightOverrideService;
+use App\Http\Services\Insights\LandmarkResults;
 use App\Http\Services\Insights\MediaInsightsService;
 use App\Http\Services\Insights\MediaScoringService;
 use App\Jobs\EnrichMediaInsightsJob;
@@ -582,12 +583,230 @@ class MediaInsightsTest extends TestCase
         $this->assertSame([], $this->nearbyNames('city_id=99'));
     }
 
+    public function test_a_district_or_state_narrows_the_nearby_landmarks(): void
+    {
+        $this->nearbyTowns();   // town 1 Nashik, town 2 Pune
+        DB::table('cities')->insert(['id' => 3, 'city_name' => 'Sinnar']);
+        $this->savedPlaces(3, [
+            ['title' => 'Sinnar Arts', 'category' => 'College', 'lat' => 19.8450, 'lng' => 73.9980],
+            ['title' => 'Town Hospital', 'category' => 'Hospital', 'lat' => 19.8460, 'lng' => 73.9990],
+        ]);
+        DB::table('media_management')->whereIn('city_id', [1, 3])->update(['state_id' => 27, 'district_id' => 50]);
+        DB::table('media_management')->where('city_id', 2)->update(['state_id' => 27, 'district_id' => 60]);
+
+        // Every college of the district, from all its towns, each with its town.
+        $colleges = $this->getJson($this->url('/ajax/nearby-places?state_id=27&district_id=50&q=college'))->assertOk();
+        $this->assertSame(['KTHM College (College) – Nashik', 'Sinnar Arts (College) – Sinnar'], array_column($colleges->json('results'), 'text'));
+        $this->assertSame(['KTHM College', 'Sinnar Arts'], $this->nearbyNames('district_id=50&q=Collage'));   // as people spell it
+
+        $this->assertSame(['Phoenix Mall'], $this->nearbyNames('state_id=27&district_id=60'));
+        $this->assertCount(5, $this->nearbyNames('state_id=27'));
+        $this->assertSame(['Sinnar Arts'], $this->nearbyNames('district_id=50&city_id=3&q=college'));   // a town wins over its district
+
+        // No hoardings there: nothing, not every town.
+        $this->assertSame([], $this->nearbyNames('district_id=999'));
+        $this->assertSame([], $this->nearbyNames('state_id=999'));
+        $this->assertCount(5, $this->nearbyNames('state_id=&district_id='));
+        $this->assertCount(5, $this->nearbyNames('district_id[]=50'));   // odd input is ignored
+    }
+
+    public function test_every_landmark_of_a_district_is_saved_and_found(): void
+    {
+        $this->nearbyTowns();   // Nashik: KTHM College, Apollo Hospital. Pune: Phoenix Mall.
+        $this->districtsOfTheTowns();
+        $this->fakeDistrict();
+
+        $this->artisan('insights:district-places')->expectsOutputToContain('Nashik: 3 landmarks (14 credits)')->assertExitCode(0);
+
+        // The same landmark types as near hoardings, for the whole district; offices last.
+        $asked = Http::recorded(fn(HttpRequest $r) => str_contains($r->url(), '/v2/places') && $r['filter'] === 'place:nashik-area')->map(fn($pair) => $pair[0]['categories'])->values();
+        $this->assertEqualsCanonicalizing([...explode(',', config('services.geoapify.categories')), 'healthcare'], $asked->all());   // clinics are partly filed there
+        $this->assertSame(['office', 'building.commercial'], $asked->slice(-2)->values()->all());
+
+        // Saved once for the district: named places only, and only what the search needs.
+        $saved = PlaceResult::where('location_key', 'district:50')->firstOrFail();
+        $this->assertSame(['title' => 'Sinnar College', 'category' => 'College', 'town' => 'Sinnar', 'lat' => 19.845, 'lng' => 73.998], $saved->places[0]);
+        $this->assertSame(3, $saved->place_count);
+        $this->assertStringNotContainsString(self::GEO_KEY, json_encode($saved->toArray()));
+
+        // Counted in the daily credits (1 to find the district, 1 for each of the 13 requests), but not as a hoarding.
+        $log = ApiUsageLog::where('location_key', 'district:50')->firstOrFail();
+        $this->assertSame(['success', 14, 'district'], [$log->status, (int) $log->credits_consumed, $log->source]);
+        $this->assertSame(0, ApiUsageLog::where('source', 'scheduler')->count());
+
+        // All the district's colleges and malls, near a hoarding or not.
+        $this->assertSame(['KTHM College', 'Sinnar College'], $this->nearbyNames('state_id=27&district_id=50&q=college'));
+        $this->assertSame(['City Mall'], $this->nearbyNames('district_id=50&q=mall'));
+        $this->assertSame(['College · Nashik', 'College · Sinnar'],
+            array_column($this->getJson($this->url('/ajax/nearby-places?district_id=50&q=collage'))->json('results'), 'detail'));
+        // A town shows its own; the other district and no filter at all are untouched.
+        $this->assertSame(['Apollo Hospital', 'City Mall', 'KTHM College'], $this->nearbyNames('city_id=1'));
+        $this->assertSame(['Phoenix Mall'], $this->nearbyNames('district_id=60'));
+        $this->assertSame(['City Mall', 'Phoenix Mall'], $this->nearbyNames('q=mall'));
+    }
+
+    public function test_a_district_is_fetched_again_only_when_its_list_is_old(): void
+    {
+        $this->nearbyTowns();
+        $this->districtsOfTheTowns();
+        $this->fakeDistrict();
+        $this->artisan('insights:district-places')->assertExitCode(0);
+
+        // Pune was not found (Geoapify answered with another state), so only it is still due.
+        $this->assertSame('failed', ApiUsageLog::where('location_key', 'district:60')->value('status'));
+        $this->artisan('insights:district-places', ['--dry-run' => true])->expectsOutputToContain('1 district(s) due: Pune')->assertExitCode(0);
+
+        PlaceResult::where('location_key', 'district:50')->update(['expires_at' => now()->subDay()]);
+        $this->artisan('insights:district-places', ['--dry-run' => true])->expectsOutputToContain('2 district(s) due')->assertExitCode(0);
+    }
+
+    public function test_a_district_waits_when_the_daily_credits_do_not_cover_it(): void
+    {
+        $this->nearbyTowns();
+        $this->districtsOfTheTowns();
+        $this->fakeDistrict();
+        config(['services.geoapify.daily_credit_limit' => 899]);   // a district may need up to 900
+
+        $this->artisan('insights:district-places')->expectsOutputToContain('Not enough Geoapify credits left today')->assertExitCode(0);
+        Http::assertNothingSent();
+        $this->assertSame(0, PlaceResult::where('location_key', 'like', 'district:%')->count());
+    }
+
+    public function test_a_big_district_is_fetched_in_squares_and_saved_in_parts(): void
+    {
+        $this->nearbyTowns();
+        $this->districtsOfTheTowns();
+        // 3,200 clinics on a 64 × 50 grid, every 10th just over the border in the next district.
+        $clinics = [];
+        for ($i = 0; $i < 3200; $i++) {
+            $clinics[] = ['properties' => ['name' => "Clinic {$i}", 'place_id' => "c{$i}", 'city' => 'Nashik', 'categories' => ['healthcare.clinic_or_praxis'],
+                'state_district' => $i % 10 ? 'Nashik District' : 'Dhule District', 'lat' => 20 + intdiv($i, 64) / 50, 'lon' => 74 + ($i % 64) / 64]];
+        }
+        $parent = [
+            ['properties' => ['name' => 'Clinic Filed Elsewhere', 'place_id' => 'p1', 'city' => 'Nashik', 'categories' => ['healthcare', 'healthcare.clinic_or_praxis'], 'lat' => 20.1, 'lon' => 74.1]],
+            ['properties' => ['name' => 'Corner Pharmacy', 'place_id' => 'p2', 'city' => 'Nashik', 'categories' => ['healthcare', 'healthcare.pharmacy'], 'lat' => 20.1, 'lon' => 74.1]],
+        ];
+        Http::fake(function (HttpRequest $r) use (&$clinics, $parent) {
+            if (str_contains($r->url(), '/v1/geocode/search')) {
+                return Http::response(['results' => [['result_type' => 'county', 'state' => 'Maharashtra', 'place_id' => 'area', 'lat' => 20.5, 'lon' => 74.5,
+                    'bbox' => ['lon1' => 74, 'lat1' => 20, 'lon2' => 75, 'lat2' => 21]]]]);
+            }
+            if ($r['categories'] === 'healthcare') {
+                return Http::response(['features' => $parent]);
+            }
+            if ($r['categories'] !== 'healthcare.clinic_or_praxis') {
+                return Http::response(['features' => []]);
+            }
+            // Like Geoapify: never more than 500 for one area.
+            $box = str_starts_with($r['filter'], 'rect:') ? array_map('floatval', explode(',', substr($r['filter'], 5))) : null;
+            $in = array_filter($clinics, fn($c) => $box
+                ? $c['properties']['lon'] >= $box[0] && $c['properties']['lat'] >= $box[1] && $c['properties']['lon'] <= $box[2] && $c['properties']['lat'] <= $box[3]
+                : $c['properties']['state_district'] === 'Nashik District');
+
+            return Http::response(['features' => array_slice(array_values($in), 0, 500)]);
+        });
+
+        $this->artisan('insights:district-places', ['--district' => 50])->expectsOutputToContain('Nashik: 2881 landmarks')->assertExitCode(0);
+        $this->assertSame(['Clinic 3199'], $this->nearbyNames('district_id=50&q=clinic+3199'));   // in the last square
+        $this->assertSame([], $this->nearbyNames('district_id=50&q=clinic+3190'));                 // over the border
+        $this->assertSame(['Clinic Filed Elsewhere'], $this->nearbyNames('district_id=50&q=elsewhere'));
+        $this->assertSame([], $this->nearbyNames('district_id=50&q=pharmacy'));
+
+        // Long lists are saved in rows of 3,000 places; a shorter one later leaves nothing of them behind.
+        $rows = fn() => PlaceResult::where('location_key', 'like', 'district:%')->orderBy('id')->pluck('place_count', 'location_key')->all();
+        foreach ($clinics as &$c) {
+            $c['properties']['state_district'] = 'Nashik District';
+        }
+        unset($c);
+        $this->artisan('insights:district-places', ['--district' => 50])->assertExitCode(0);
+        $this->assertSame(['district:50' => 3000, 'district:50:2' => 201], $rows());
+
+        $clinics = array_slice($clinics, 0, 40);
+        $this->artisan('insights:district-places', ['--district' => 50])->assertExitCode(0);
+        $this->assertSame(['district:50' => 41], $rows());
+        $this->assertSame([], $this->nearbyNames('district_id=50&q=clinic+3199'));
+    }
+
+    /** Town 1 is in Nashik district (50), town 2 in Pune district (60). */
+    private function districtsOfTheTowns(): void
+    {
+        config(['services.geoapify.requests_per_second' => 1000]);   // faked answers: no need to wait
+        DB::table('states')->insert(['id' => 27, 'state_name' => 'Maharashtra']);
+        DB::table('districts')->insert([['id' => 50, 'state_id' => 27, 'district_name' => 'Nashik'], ['id' => 60, 'state_id' => 27, 'district_name' => 'Pune']]);
+        foreach ([1 => 50, 2 => 60] as $town => $district) {
+            DB::table('cities')->where('id', $town)->update(['district_id' => $district]);
+            DB::table('media_management')->where('city_id', $town)->update(['state_id' => 27, 'district_id' => $district]);
+        }
+    }
+
+    /** Nashik district: 21 places, 3 of them named. Pune: the name matches only another state. */
+    private function fakeDistrict(): void
+    {
+        $place = fn(string $name, string $category, string $town, float $lat, float $lng) => ['properties' => array_filter(
+            ['name' => $name, 'categories' => [strtok($category, '.'), $category], 'city' => $town, 'lat' => $lat, 'lon' => $lng])];
+        $features = [$place('Sinnar College', 'education.college', 'Sinnar', 19.845, 73.998), $place('City Mall', 'commercial.shopping_mall', 'Nashik', 19.99, 73.79),
+            $place('KTHM College', 'education.college', 'Nashik', 20.0063, 73.7381)];   // also near a hoarding: listed once
+        for ($i = 0; $i < 18; $i++) {
+            $features[] = $place('', 'education.school', 'Nashik', 20 + $i / 100, 73.7);
+        }
+
+        Http::fake(function (HttpRequest $r) use ($features) {
+            if (str_contains($r->url(), '/v1/geocode/search')) {
+                return Http::response(['results' => str_starts_with($r['text'], 'Nashik District, Maharashtra')
+                    ? [['result_type' => 'city', 'state' => 'Maharashtra', 'place_id' => 'town'], ['result_type' => 'county', 'state' => 'Maharashtra', 'place_id' => 'nashik-area', 'lat' => 20.1, 'lon' => 74.1]]
+                    : [['result_type' => 'county', 'state' => 'Goa', 'place_id' => 'elsewhere']]]);
+            }
+
+            return Http::response(['features' => $r['filter'] === 'place:nashik-area'
+                ? array_values(array_filter($features, fn($f) => in_array($r['categories'], $f['properties']['categories'], true))) : []]);
+        });
+    }
+
     public function test_nearby_landmarks_skip_hoardings_that_are_not_live(): void
     {
         $this->nearbyTowns();
         DB::table('media_management')->where('city_id', 2)->update(['is_active' => 0]);
 
         $this->assertSame(['Apollo Hospital', 'KTHM College'], $this->nearbyNames(''));
+    }
+
+    public function test_all_landmarks_of_a_word_are_offered_and_listed_with_the_hoardings_near_each(): void
+    {
+        $this->nearbyTowns();
+        $this->districtsOfTheTowns();
+        // Two more schools in Nashik district: 300 m from the hoarding, and far from any.
+        $this->savedPlaces(1, [['title' => 'Near School', 'category' => 'School', 'lat' => self::LAT + 0.0027, 'lng' => self::LNG], ['title' => 'Far School', 'category' => 'School', 'lat' => 20.5, 'lng' => 74.5]]);
+        DB::table('media_management')->where('city_id', 1)->update(['state_id' => 27, 'district_id' => 50]);
+
+        // Offered as the first choice, only when a text matches more than one place.
+        $all = fn(string $q) => $this->getJson($this->url('/ajax/nearby-places?district_id=50&' . $q))->json('all');
+        $this->assertSame(['id' => 'all:school', 'name' => 'All “school”', 'text' => 'Show all 2 for “school”', 'total' => 2], $all('q=School'));
+        $this->assertNull($all('q=apollo'));
+        $this->assertNull($all('q='));
+        $this->assertNull($all('q=school&page=2'));
+
+        // Hoardings near any of them: both Nashik ones (same spot), not Pune's.
+        $near = app(LandmarkResults::class);
+        $filters = ['district_id' => 50, 'nearby_place' => 'all:school', 'nearby_distance' => 500];
+        $nashik = DB::table('media_management')->where('city_id', 1)->pluck('id')->all();
+        $this->assertSame($nashik, $near->mediaIdsNear($filters));
+        $this->assertSame([], $near->mediaIdsNear(['district_id' => 60] + $filters));
+        $this->assertNull($near->mediaIdsNear(['nearby_place' => '20.1,73.1']));   // one landmark: the search's own distance filter
+
+        // Listed with their hoardings and distances, those with hoardings first.
+        $media = DB::table('media_management')->where('district_id', 50)->get()->map(fn($m) => (object) ((array) $m + ['media_title' => 'Site ' . $m->id, 'hoarding_code' => 'HD' . $m->id]));
+        $panel = $near->panel($filters, $media);
+        $this->assertSame(['school', 2, 1, '500 m'], [$panel['term'], $panel['total'], $panel['near'], $panel['distance']]);
+        $this->assertSame([['Near School', 2], ['Far School', 0]], array_map(fn($p) => [$p['name'], $p['count']], $panel['places']));
+        $this->assertEqualsWithDelta(300, $panel['places'][0]['media'][0]['m'], 2);
+
+        // One landmark is listed the same way; no landmark, no list; odd text is not a landmark filter.
+        $one = $near->panel(['nearby_place' => self::LAT . ',' . self::LNG, 'nearby_place_name' => 'KTHM College'], $media);
+        $this->assertSame([null, 'KTHM College', 2], [$one['term'], $one['places'][0]['name'], $one['places'][0]['count']]);
+        $this->assertNull($near->panel([], $media));
+        $this->assertNull(LandmarkResults::term('all:<script>'));
+        $this->assertNull(LandmarkResults::term(['all:school']));
+        $this->assertSame(['950 m', '1 km', '2.3 km'], array_map([LandmarkResults::class, 'distance'], [950, 1000, 2349]));
     }
 
     public function test_nearby_landmarks_load_in_pages_without_repeats(): void
@@ -622,13 +841,14 @@ class MediaInsightsTest extends TestCase
     private function nearbyTowns(): void
     {
         config(['portal_access.gate_enabled' => false]);
-        Schema::create('cities', fn(Blueprint $t) => [$t->id(), $t->string('city_name')]);
+        Schema::create('cities', fn(Blueprint $t) => [$t->id(), $t->string('city_name'), $t->unsignedBigInteger('district_id')->nullable()]);
         DB::table('cities')->insert([['id' => 1, 'city_name' => 'Nashik'], ['id' => 2, 'city_name' => 'Pune']]);
 
         $this->savedPlaces(1, [
             ['title' => 'KTHM College', 'category' => 'College', 'lat' => 20.0063, 'lng' => 73.7381],
             ['title' => 'Apollo Hospital', 'category' => 'Hospital', 'lat' => 20.0040, 'lng' => 73.7360],
             ['title' => null, 'category' => 'Park', 'lat' => 20.0070, 'lng' => 73.7370],
+            ['title' => '4', 'category' => 'Commercial Building', 'lat' => 20.0071, 'lng' => 73.7371],   // not a name
         ]);
         $this->savedPlaces(2, [['title' => 'Phoenix Mall', 'category' => 'Mall', 'lat' => 18.5620, 'lng' => 73.9170]]);
     }
@@ -722,6 +942,8 @@ class MediaInsightsTest extends TestCase
         Schema::create('media_management', function (Blueprint $t) {
             $t->id();
             $t->unsignedBigInteger('category_id')->nullable();
+            $t->unsignedBigInteger('state_id')->nullable();
+            $t->unsignedBigInteger('district_id')->nullable();
             $t->unsignedBigInteger('city_id')->nullable();
             $t->decimal('width', 8, 2)->nullable();
             $t->decimal('height', 8, 2)->nullable();
@@ -738,6 +960,8 @@ class MediaInsightsTest extends TestCase
             $t->tinyInteger('is_deleted')->default(0);
             $t->timestamps();
         });
+        Schema::create('states', fn(Blueprint $t) => [$t->id(), $t->string('state_name')]);
+        Schema::create('districts', fn(Blueprint $t) => [$t->id(), $t->unsignedBigInteger('state_id'), $t->string('district_name')]);
         Schema::create('category', fn(Blueprint $t) => [$t->id(), $t->string('category_name')]);
         Schema::create('illuminations', fn(Blueprint $t) => [$t->id(), $t->string('illumination_name')]);
         Schema::create('areatype', fn(Blueprint $t) => [$t->id(), $t->string('areatype_name')]);

@@ -141,6 +141,8 @@ Route::prefix('{vendorSlug}')->where(['vendorSlug' => '[a-z0-9]+(?:-[a-z0-9]+)*'
     Route::get('map', [VendorSiteController::class, 'map'])->name('map');
     // The map's filters: same search as /explore, limited to this vendor (JSON list of ids).
     Route::get('map/search', [VendorSiteController::class, 'mapSearch'])->name('map.search')->middleware('throttle:120,1');
+    // The Nearby Landmark dropdown: saved places, searched as the visitor types.
+    Route::get('landmarks', [VendorSiteController::class, 'landmarks'])->name('landmarks')->middleware('throttle:120,1');
     Route::get('contact', [VendorSiteController::class, 'contact'])->name('contact');
     // Generous on attempts (fixing typos must not lock anyone out); sent
     // enquiries are limited separately in the controller.

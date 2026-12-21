@@ -42,6 +42,12 @@
         </div>
     @endif
 
+    @if (!empty($landmarks))
+        <div class="container-fluid mt-4">
+            @include('website.partials.landmark-results', ['mediaUrl' => fn ($id) => route('website.media-details', base64_encode($id))])
+        </div>
+    @endif
+
     @if ($mediaList->count())
         <div class="container-fluid mt-4 mb-5">
             <div class="row">
@@ -110,6 +116,7 @@
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
                 attribution: '&copy; OpenStreetMap'
             }).addTo(map);
+            if (window.LandmarkResults) window.LandmarkResults.attach(map);
 
             const detailsBase = "{{ url('/media-details') }}";
                         const bounds = [];

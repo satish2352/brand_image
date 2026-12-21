@@ -52,6 +52,17 @@ $logged(Schedule::command('insights:enrich --sync'), 'places', 'insights:enrich 
     ->onOneServer()
     ->runInBackground();
 
+/* ============ DISTRICT LANDMARKS (Nearby Landmark search) ============
+   Every landmark of each district with hoardings, from Geoapify. Half an hour
+   after the places run, sharing its daily limit; only districts whose list is
+   missing or older than 90 days are fetched. */
+$logged(Schedule::command('insights:district-places'), 'district-places', 'insights:district-places')
+    ->cron(preg_replace('/^0 /', '30 ', ApiControl::runCron('places')))
+    ->when(fn () => ApiControl::autoRun('places') && ApiControl::inRunWindow())
+    ->withoutOverlapping(180)
+    ->onOneServer()
+    ->runInBackground();
+
 /* ============ HOARDING TRAFFIC (TomTom Traffic Flow) ============
    Only calls TomTom for hoardings that are due. Capped by the daily limit set
    in the API Request Manager. Stops early after repeated TomTom errors. */

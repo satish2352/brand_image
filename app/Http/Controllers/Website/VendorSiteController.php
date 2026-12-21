@@ -11,6 +11,7 @@ use App\Support\MediaAvailability;
 use App\Support\MediaImageUrl;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use App\Http\Services\Insights\LandmarkResults;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
@@ -96,7 +97,7 @@ class VendorSiteController extends Controller
             $f['landmark_ids'] = $landmarks;
         }
         $place = trim((string) $request->query('nearby_place', ''));
-        if (preg_match('/^-?\d{1,3}(\.\d+)?,-?\d{1,3}(\.\d+)?$/', $place)) {
+        if (preg_match('/^-?\d{1,3}(\.\d+)?,-?\d{1,3}(\.\d+)?$/', $place) || LandmarkResults::term($place) !== null) {
             $f['nearby_place'] = $place;
             $f['nearby_place_name'] = mb_substr(trim((string) $request->query('nearby_place_name', '')), 0, 120);
             $dist = (int) $request->query('nearby_distance');
@@ -140,16 +141,6 @@ class VendorSiteController extends Controller
     {
         $base = fn () => $this->mediaQuery($vendor);
 
-        $towns = (clone $base())->whereNotNull('cty.id')->distinct()->pluck('cty.id');
-        $nearby = [];
-        foreach ($towns as $cityId) {
-            try {
-                $nearby[$cityId] = app(\App\Http\Services\Insights\MediaInsightsService::class)->nearbyPlacesForCity((int) $cityId);
-            } catch (\Throwable $e) {
-                $nearby[$cityId] = [];
-            }
-        }
-
         $ranges = (clone $base())->selectRaw('MIN(CAST(m.area_auto AS DECIMAL(15,2))) a_min, MAX(CAST(m.area_auto AS DECIMAL(15,2))) a_max, MIN(m.price) p_min, MAX(m.price) p_max')->first();
 
         return [
@@ -159,12 +150,36 @@ class VendorSiteController extends Controller
             'highways'  => (clone $base())->join('highway as hw', 'hw.id', '=', 'm.highway_id')->distinct()->orderBy('hw.highway_name')->get(['hw.id', 'hw.highway_name']),
             'landmarks' => (clone $base())->join('media_landmark as ml', 'ml.media_id', '=', 'm.id')->join('landmark as l', 'l.id', '=', 'ml.landmark_id')
                 ->where('l.is_deleted', 0)->distinct()->orderBy('l.landmark_name')->get(['l.id', 'l.landmark_name']),
-            'nearby'    => $nearby,
             'distances' => \App\Http\Repository\Website\HomeRepository::NEARBY_DISTANCES,
             'area'      => ['min' => (int) floor((float) ($ranges->a_min ?? 0)), 'max' => (int) ceil((float) ($ranges->a_max ?? 0))],
             'price'     => ['min' => (int) floor((float) ($ranges->p_min ?? 0)), 'max' => (int) ceil((float) ($ranges->p_max ?? 0))],
             'radiusMax' => \App\Support\RadiusRange::max(),
         ];
+    }
+
+    /**
+     * The Nearby Landmark search (GET, JSON): saved places only, in the towns and
+     * districts where this vendor has media, narrowed by city_id, district_id or state_id.
+     */
+    public function landmarks(Request $request, string $vendorSlug)
+    {
+        $none = ['results' => [], 'pagination' => ['more' => false]];
+        $vendor = $this->vendorBySlug($vendorSlug);
+        if (!$this->hasAccess($vendor)) {
+            return response()->json($none, 403);
+        }
+
+        $term = $request->query('q');
+        try {
+            $scope = app(LandmarkResults::class)->scope(['vendor_id' => $vendor->id] + $request->only('city_id', 'district_id', 'state_id'));
+
+            return response()->json($scope === null ? $none : app(\App\Http\Services\Insights\MediaInsightsService::class)
+                ->nearbyPlaceOptions($scope[0], is_string($term) ? mb_substr($term, 0, 100) : '', is_scalar($request->query('page')) ? (int) $request->query('page') : 1, $scope[1]));
+        } catch (\Throwable $e) {
+            Log::warning('Vendor site landmarks failed: ' . $e->getMessage());
+
+            return response()->json($none);
+        }
     }
 
     public function show(Request $request, string $vendorSlug)
@@ -244,6 +259,8 @@ class VendorSiteController extends Controller
             'covers'     => $covers,
             'imageBase'  => config('fileConstants.IMAGE_VIEW'),
             'filters'    => $filters,
+            // The chosen landmark(s), each with this vendor's hoardings near it.
+            'landmarks'  => app(LandmarkResults::class)->panel(['vendor_id' => $vendor->id] + $filters, $all),
             'categories' => (clone $base)->whereNotNull('c.id')->distinct()->orderBy('c.category_name')->get(['c.id', 'c.category_name']),
             'districts'  => (clone $base)->whereNotNull('d.id')->distinct()->orderBy('d.district_name')->get(['d.id', 'd.district_name', 'd.state_id']),
             'towns'      => (clone $base)->whereNotNull('cty.id')->distinct()->orderBy('cty.city_name')->get(['cty.id', 'cty.city_name', 'cty.district_id']),

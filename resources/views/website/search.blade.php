@@ -235,6 +235,11 @@
                         </div>
                     @endif
 
+                    {{-- The landmark(s) searched for, each with its hoardings. --}}
+                    @if (!empty($landmarks))
+                        @include('website.partials.landmark-results', ['mediaUrl' => fn ($id) => route('website.media-details', base64_encode($id))])
+                    @endif
+
                     <div class="row" id="media-container">
                         @include('website.media-home-list', ['mediaList' => $mediaList, 'shareable' => true])
                     </div>
@@ -258,6 +263,9 @@
              message names the two that most often narrow the list to nothing
              rather than just saying "no results". --}}
         <div class="container-fluid mt-4 mb-5">
+            @if (!empty($landmarks))
+                @include('website.partials.landmark-results', ['mediaUrl' => fn ($id) => route('website.media-details', base64_encode($id))])
+            @endif
             <div class="bi-media-empty">
                 <i class="bi bi-search" aria-hidden="true"></i>
                 <h4>No media matches these filters</h4>
@@ -727,6 +735,8 @@
             if (bounds.isValid()) {
                 map.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
             }
+
+            if (window.LandmarkResults) window.LandmarkResults.attach(map);
 
             // ⭐ List → map: clicking a card focuses the map on that hoarding,
             // expands its cluster, highlights the marker and opens its popup.

@@ -225,8 +225,10 @@ class HomeController extends Controller
         $areaTypes = $this->getCachedAreaTypes();
         $areaRange = $this->getCachedAreaRange();
         $mapMedia  = $this->homeService->getMapMarkers($filters);
+        // The chosen landmark(s), each with the hoardings found near it.
+        $landmarks = app(\App\Http\Services\Insights\LandmarkResults::class)->panel($filters, $mapMedia);
 
-        return view('website.search', compact('mediaList', 'mapMedia', 'filters', 'areaRange', 'areaTypes'));
+        return view('website.search', compact('mediaList', 'mapMedia', 'filters', 'areaRange', 'areaTypes', 'landmarks'));
     }
     public function searchView()
     {

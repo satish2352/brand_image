@@ -106,8 +106,13 @@ class MediaInsightsService
         Cache::forget($this->pauseKey($p));
     }
 
-    private function pauseKey(PlacesProvider $p): string
+    /** Stop calling a provider for a few minutes, after it answered 429. */
+    public function pause(PlacesProvider $p): void
     {
+        Cache::put($this->pauseKey($p), true, now()->addMinutes(self::PAUSE_MINUTES));
+    }
+
+    private function pauseKey(PlacesProvider $p): string    {
         return 'insights:' . $p->name() . ':paused';
     }
 
@@ -267,7 +272,7 @@ class MediaInsightsService
 
         if (!$res['ok']) {
             if ($res['quota_exceeded']) {
-                Cache::put($this->pauseKey($provider), true, now()->addMinutes(self::PAUSE_MINUTES));
+                $this->pause($provider);
             }
             $this->calculateAndStore($media, $stale, $provider);   // ensures the row exists
             $this->recordFailedAttempt($media['id']);
@@ -475,49 +480,10 @@ class MediaInsightsService
 
     /* ============================ SEARCH: NEARBY LANDMARKS ============================ */
 
-    /**
-     * Every nearby place already saved for the active hoardings of one town —
-     * the "Nearby Landmark" options on the search form. Reads place_results
-     * only; never calls the provider. Cached for an hour per town.
-     *
-     * @return array<int, array{value: string, name: string, category: ?string}>
-     */
-    public function nearbyPlacesForCity(int $cityId): array
-    {
-        return Cache::remember('nearby-places:city:' . $cityId, now()->addHour(), function () use ($cityId) {
-            $results = DB::table('media_insights as mi')
-                ->join('media_management as m', 'm.id', '=', 'mi.media_id')
-                ->join('place_results as pr', 'pr.id', '=', 'mi.place_result_id')
-                ->where('m.city_id', $cityId)
-                ->where('m.is_deleted', 0)
-                ->where('m.is_active', 1)
-                ->distinct()
-                ->pluck('pr.places');
-
-            $out = [];
-            foreach ($results as $json) {
-                foreach ((array) json_decode((string) $json, true) as $p) {
-                    $name = trim((string) ($p['title'] ?? ''));
-                    if ($name === '' || !isset($p['lat'], $p['lng'])) {
-                        continue;
-                    }
-                    // Same place seen from several hoardings: keep it once.
-                    $key = mb_strtolower($name) . '|' . round((float) $p['lat'], 4) . '|' . round((float) $p['lng'], 4);
-                    $out[$key] ??= [
-                        'value'    => round((float) $p['lat'], 6) . ',' . round((float) $p['lng'], 6),
-                        'name'     => $name,
-                        'category' => $p['category'] ?? null,
-                    ];
-                }
-            }
-
-            usort($out, fn($a, $b) => strcasecmp($a['name'], $b['name']));
-
-            return array_values($out);
-        });
-    }
-
     private const PLACE_OPTIONS_PER_PAGE = 50;
+
+    /** Common spellings of "college" people type; the saved places spell it correctly. */
+    public const COLLEGE_SPELLINGS = ['collage', 'colleage', 'colledge', 'colege'];
 
     /**
      * One page of "Nearby Landmark" options for the search form, A–Z, in the
@@ -525,16 +491,84 @@ class MediaInsightsService
      * are offered, each labelled with its town. Every typed word must be in the
      * name, the type or the town ("hospital nashik"). Never calls the provider.
      *
-     * @param  int[]  $cityIds  only these towns; empty = all towns
-     * @return array{results: array<int, array{id: string, text: string, name: string, category: string, detail: string}>, pagination: array{more: bool}}
+     * Places near hoardings and, where fetched, every landmark of the district
+     * (DistrictPlacesService).
+     *
+     * @param  int[]  $cityIds      only places near hoardings of these towns, or standing in them
+     * @param  int[]  $districtIds  and every place of these districts; both empty = everything
+     * With a text that several places match, the first page also carries `all`: the
+     * option for every one of them (see LandmarkResults).
+     *
+     * @return array{results: array<int, array{id: string, text: string, name: string, category: string, detail: string}>, pagination: array{more: bool}, all?: array}
      */
-    public function nearbyPlaceOptions(array $cityIds = [], string $term = '', int $page = 1): array
+    public function nearbyPlaceOptions(array $cityIds = [], string $term = '', int $page = 1, array $districtIds = []): array
     {
-        $words = preg_split('/\s+/u', trim($term), -1, PREG_SPLIT_NO_EMPTY) ?: [];
-        $skip = (max(1, $page) - 1) * self::PLACE_OPTIONS_PER_PAGE;
-        $seen = [];
+        $words = $this->searchWords($term);
+        $page = max(1, $page);
+        $skip = ($page - 1) * self::PLACE_OPTIONS_PER_PAGE;
         $results = [];
-        $more = false;
+        $total = 0;
+
+        foreach ($this->places($cityIds, $words, $districtIds) as [$name, $category, $town, $value]) {
+            if (++$total <= $skip) {
+                continue;
+            }
+            if (count($results) < self::PLACE_OPTIONS_PER_PAGE) {
+                $results[] = [
+                    'id'       => $value,
+                    'text'     => $name . ($category !== '' ? " ({$category})" : '') . ($town !== '' ? " – {$town}" : ''),
+                    'name'     => $name,
+                    'category' => $category,
+                    'detail'   => implode(' · ', array_filter([$category, $town])),
+                ];
+            } elseif ($page > 1 || !$words) {
+                break; // there is more; the count is only needed for `all`
+            }
+        }
+
+        $out = ['results' => $results, 'pagination' => ['more' => $total > $skip + count($results)]];
+        $text = implode(' ', $words);
+        if ($page === 1 && $total > 1 && LandmarkResults::term(LandmarkResults::ALL . $text) !== null) {
+            $out['all'] = ['id' => LandmarkResults::ALL . $text, 'name' => "All “{$text}”", 'text' => "Show all {$total} for “{$text}”", 'total' => $total];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Every saved place matching a text, with its position.
+     *
+     * @return array<int, array{name: string, detail: string, lat: float, lng: float}>
+     */
+    public function matchingPlaces(array $cityIds, string $term, array $districtIds = []): array
+    {
+        $out = [];
+        foreach ($this->places($cityIds, $this->searchWords($term), $districtIds) as [$name, $category, $town, $value]) {
+            [$lat, $lng] = explode(',', $value);
+            $out[] = ['name' => $name, 'detail' => implode(' · ', array_filter([$category, $town])), 'lat' => (float) $lat, 'lng' => (float) $lng];
+        }
+
+        return $out;
+    }
+
+    /** @return string[] lower-case words of a typed text, "collage" read as "college" */
+    private function searchWords(string $term): array
+    {
+        $words = preg_split('/\s+/u', mb_strtolower(trim($term)), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return array_map(fn($w) => in_array($w, self::COLLEGE_SPELLINGS, true) ? 'college' : $w, $words);
+    }
+
+    /**
+     * The saved places in these towns and districts (both empty = everywhere) whose
+     * name, type or town contains every word: [name, type, town, "lat,lng"], A–Z.
+     */
+    private function places(array $cityIds, array $words, array $districtIds): \Generator
+    {
+        $seen = [];
+        $scopes = array_flip([...$cityIds, ...array_map(fn($id) => 'd' . $id, $districtIds)]);
+        $inTowns = $cityIds && !$districtIds ? $this->townScopes($cityIds) : [];
+        $oneTown = count($cityIds) === 1 && !$districtIds;
 
         $index = $this->nearbyPlaceIndex();
         $length = strlen($index);
@@ -546,9 +580,9 @@ class MediaInsightsService
             if ($words && stripos($row, $words[0]) === false) {
                 continue;
             }
-            [$name, $category, $cityId, $town, $value] = explode("\t", $row);
+            [$name, $category, $scope, $town, $value] = explode("\t", $row);
 
-            if ($cityIds && !in_array((int) $cityId, $cityIds, true)) {
+            if ($scopes && !isset($scopes[$scope]) && !isset($inTowns[$scope . '|' . mb_strtolower($town)])) {
                 continue;
             }
             foreach ($words as $word) {
@@ -556,36 +590,40 @@ class MediaInsightsService
                     continue 2;
                 }
             }
-            // A place between two towns is in the index once for each.
+            // A place can be in the index for several towns and for its district.
             if (isset($seen[$name . $value])) {
                 continue;
             }
             $seen[$name . $value] = true;
 
-            if (count($seen) <= $skip) {
-                continue;
-            }
-            if (count($results) === self::PLACE_OPTIONS_PER_PAGE) {
-                $more = true;
-                break;
-            }
-            $townLabel = count($cityIds) !== 1 ? $town : '';
-            $results[] = [
-                'id'       => $value,
-                'text'     => $name . ($category !== '' ? " ({$category})" : '') . ($townLabel !== '' ? " – {$townLabel}" : ''),
-                'name'     => $name,
-                'category' => $category,
-                'detail'   => implode(' · ', array_filter([$category, $townLabel])),
-            ];
+            yield [$name, $category, $oneTown ? '' : $town, $value];
         }
-
-        return ['results' => $results, 'pagination' => ['more' => $more]];
     }
 
     /**
-     * Saved places of the active hoardings in every town, A–Z, as one text with
-     * a "name \t category \t town id \t town \t lat,lng \n" line per place: a
-     * hundred thousand places stay a few MB and quick to scan.
+     * The district-list rows that stand in these towns, as "d{district}|{town}".
+     *
+     * @return array<string, true>
+     */
+    private function townScopes(array $cityIds): array
+    {
+        return DB::table('cities')->whereIn('id', $cityIds)->whereNotNull('district_id')->get(['district_id', 'city_name'])
+            ->mapWithKeys(fn($c) => ['d' . $c->district_id . '|' . mb_strtolower(trim($c->city_name)) => true])
+            ->all();
+    }
+
+    /** Build the landmark list again now, so newly saved places can be found at once. */
+    public function rebuildPlaceIndex(): void
+    {
+        Cache::store('file')->forget('nearby-places:index');
+        $this->nearbyPlaceIndex();
+    }
+
+    /**
+     * Every saved place, A–Z, as one text with a
+     * "name \t category \t scope \t town \t lat,lng \n" line per place: a hundred
+     * thousand places stay a few MB and quick to scan. The scope is the town id of
+     * the active hoardings it was found near, or "d{id}" from a district's list.
      *
      * Building it reads every saved place, so visitors do not wait for that:
      * after 6 hours the old list is still served and refreshed after the
@@ -609,6 +647,8 @@ class MediaInsightsService
                 ->map(fn($rows) => $rows->pluck('city_id')->all());
 
             $clean = fn($text) => trim(strtr((string) $text, "\t\r\n", '   '));
+            // Some places in the map data are named only "4" or "12": nothing to search for.
+            $usable = fn($name) => preg_match('/\p{L}/u', $name) === 1;
             $out = [];
 
             // In parts: each row holds up to 60+ places as JSON.
@@ -616,7 +656,7 @@ class MediaInsightsService
                 foreach (DB::table('place_results')->whereIn('id', $ids)->get(['id', 'places']) as $result) {
                     foreach ((array) json_decode((string) $result->places, true) as $p) {
                         $name = $clean($p['title'] ?? '');
-                        if ($name === '' || !isset($p['lat'], $p['lng'])) {
+                        if (!$usable($name) || !isset($p['lat'], $p['lng'])) {
                             continue;
                         }
                         $place = $name . "\t" . $clean($p['category'] ?? '') . "\t";
@@ -626,6 +666,19 @@ class MediaInsightsService
                             $out[$place . $cityId . "\t" . $clean($towns[$cityId] ?? '') . $value] = true;
                         }
                     }
+                }
+            }
+
+            // Whole districts: every landmark, near a hoarding or not.
+            foreach (DB::table('place_results')->where('location_key', 'like', 'district:%')->pluck('id') as $id) {
+                $list = DB::table('place_results')->where('id', $id)->first(['location_key', 'places']);
+                $scope = 'd' . explode(':', $list->location_key)[1];   // district:{id} or district:{id}:{part}
+                foreach ((array) json_decode((string) $list->places, true) as $p) {
+                    if (!$usable($name = $clean($p['title']))) {
+                        continue;
+                    }
+                    $out[$name . "\t" . $clean($p['category'] ?? '') . "\t" . $scope . "\t" . $clean($p['town'] ?? '')
+                        . "\t" . round((float) $p['lat'], 6) . ',' . round((float) $p['lng'], 6)] = true;
                 }
             }
 

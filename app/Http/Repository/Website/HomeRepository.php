@@ -286,8 +286,11 @@ class HomeRepository
            Hoardings within nearby_distance metres of a place picked from the
            nearby-places data. Straight-line distance on our own coordinates,
            so any distance works without another API request. The town filter
-           above still applies. */
-        if (!empty($filters['nearby_place'])
+           above still applies. "all:school" = near any landmark matching it. */
+        $nearAny = app(\App\Http\Services\Insights\LandmarkResults::class)->mediaIdsNear($filters);
+        if ($nearAny !== null) {
+            $query->whereIn('m.id', $nearAny ?: [0]);
+        } elseif (!empty($filters['nearby_place'])
             && preg_match('/^(-?\d{1,3}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)$/', trim($filters['nearby_place']), $pt)) {
 
             $placeLat = (float) $pt[1];
