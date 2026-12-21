@@ -137,6 +137,10 @@ Route::group(['middleware' => ['SuperAdmin']], function () {
         Route::post('insights-usage/run-places', [InsightsUsageController::class, 'runPlaces'])->middleware('throttle:10,1')->name('media.insights.usage.run-places');
         Route::post('insights-usage/run-traffic', [InsightsUsageController::class, 'runTraffic'])->middleware('throttle:10,1')->name('media.insights.usage.run-traffic');
         Route::post('insights-usage/run-one', [InsightsUsageController::class, 'runOne'])->middleware('throttle:20,1')->name('media.insights.usage.run-one');
+        /* DISTRICT LANDMARKS — which districts the daily run fetches, and "Fetch now" in the background */
+        Route::post('insights-usage/districts', [InsightsUsageController::class, 'saveDistricts'])->name('media.insights.usage.districts');
+        Route::get('insights-usage/districts/status', [InsightsUsageController::class, 'districtStatus'])->name('media.insights.usage.districts.status');
+        Route::post('insights-usage/districts/{id}/fetch', [InsightsUsageController::class, 'fetchDistrict'])->whereNumber('id')->middleware('throttle:10,1')->name('media.insights.usage.districts.fetch');
         Route::post('insights-usage/clear-pause', [InsightsUsageController::class, 'clearPause'])->name('media.insights.usage.clear-pause');
 
         /* BULK DATA UPLOAD — IMPORT & EXPORT */

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Superadm;
 
 use App\Http\Controllers\Controller;
+use App\Http\Services\Insights\DistrictPlacesService;
 use App\Http\Services\Insights\GeoapifyPlacesService;
 use App\Http\Services\Insights\HoardingTrafficService;
 use App\Http\Services\Insights\MediaInsightsService;
@@ -31,7 +32,7 @@ class InsightsUsageController extends Controller
         private HoardingTrafficService $traffic,
     ) {}
 
-    public function index(Request $request, GeoapifyPlacesService $geoapify, TomTomPlacesService $tomTom)
+    public function index(Request $request, GeoapifyPlacesService $geoapify, TomTomPlacesService $tomTom, DistrictPlacesService $districts)
     {
         $settings = ApiControl::settings();
         $today = now()->startOfDay();
@@ -107,6 +108,8 @@ class InsightsUsageController extends Controller
         return view('superadm.insights.usage', [
             'cronRuns' => $cronRuns,
             'settings' => $settings,
+            'districts' => $districts->overview(),
+            'districtsOnly' => trim($settings['districts']) !== '',
             'cards'    => $cards,
             'shared'   => ApiControl::tomTomShared(),
             'active'   => $active,
@@ -184,6 +187,57 @@ class InsightsUsageController extends Controller
         Log::info('API Request Manager settings changed', ['admin' => session('user_id'), 'settings' => $data]);
 
         return redirect()->route('media.insights.usage')->with('success', 'API settings saved. They apply to the next request.');
+    }
+
+    /** Which districts' landmarks the daily run fetches: all with hoardings, or the ticked ones. */
+    public function saveDistricts(Request $request, DistrictPlacesService $districts)
+    {
+        $data = $request->validate([
+            'mode'        => 'required|in:all,chosen',
+            'districts'   => 'required_if:mode,chosen|array',
+            'districts.*' => 'integer',
+        ], ['districts.required_if' => 'Tick at least one district, or choose every district with hoardings.']);
+
+        $ids = $data['mode'] === 'all' ? [] : $districts->districts()->pluck('id')->intersect($data['districts'])->values()->all();
+        if ($data['mode'] === 'chosen' && !$ids) {
+            return back()->with('error', 'Tick at least one district with hoardings.');
+        }
+        ApiControl::save(['districts' => implode(',', $ids)]);
+        Log::info('District landmarks settings changed', ['admin' => session('user_id'), 'districts' => $ids ?: 'all']);
+
+        return redirect()->to(route('media.insights.usage') . '#amDistricts')->with('success', $ids
+            ? 'Saved. The daily run fetches the landmarks of ' . count($ids) . ' chosen ' . \Illuminate\Support\Str::plural('district', count($ids)) . '.'
+            : 'Saved. The daily run fetches the landmarks of every district with hoardings.');
+    }
+
+    /** Fetch one district's landmarks now. It can take minutes, so it goes on after the answer is sent. */
+    public function fetchDistrict(int $id, DistrictPlacesService $districts, GeoapifyPlacesService $geoapify)
+    {
+        $district = $districts->districts((string) $id)->first();
+        $stop = match (true) {
+            !$district                          => 'This district has no active hoarding.',
+            !$geoapify->isConfigured()          => 'The Geoapify API key is not set on the server.',
+            !ApiControl::enabled('geoapify')    => 'Geoapify is turned off. Turn it on first.',
+            $districts->running()               => 'Another district is being fetched. Try again when it is done.',
+            default                             => null,
+        };
+        if ($stop) {
+            return response()->json(['message' => $stop], 422);
+        }
+
+        $districts->started($district);
+        app()->terminating(function () use ($districts, $district) {
+            ignore_user_abort(true);
+            set_time_limit(0);
+            $districts->fetchNow($district);
+        });
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function districtStatus(DistrictPlacesService $districts)
+    {
+        return response()->json(['running' => $districts->running()]);
     }
 
     /** Fetch nearby places for hoardings that are due, now (small batch, active provider). */

@@ -78,6 +78,8 @@ class ApiControl
             'fetch_on_view'        => false,
             'places_cache_days'    => self::int('api_places_cache_days', self::REFRESH_DAYS, 1),
             'traffic_refresh_days' => self::int('api_traffic_refresh_days', self::REFRESH_DAYS, 1),
+            // Districts whose landmarks are fetched automatically: ids with commas, empty = every district with hoardings.
+            'districts'            => (string) Setting::get('api_districts', config('services.geoapify.districts') ?? ''),
             'geoapify_places'      => in_array($n = self::int('api_geoapify_places', (int) config('services.geoapify.limit', 60), 1), self::PLACES_CHOICES, true) ? $n : 60,
             'spread_evenly'        => Setting::getBool('api_spread_evenly', true),
             // Hoardings fetched per day by each daily run, as Super Admin sets it
@@ -110,6 +112,7 @@ class ApiControl
             'services.geoapify.daily_credit_limit' => $s['geoapify_daily_limit'],
             'services.geoapify.cache_days'        => $s['places_cache_days'],
             'services.geoapify.limit'             => $s['geoapify_places'],
+            'services.geoapify.districts'         => $s['districts'],
             'services.tomtom.daily_request_limit' => $s['tomtom_daily_limit'],
             'services.tomtom.cache_days'          => $s['places_cache_days'],
             'services.tomtom.traffic_daily_limit' => $s['tomtom_traffic_daily_limit'],
