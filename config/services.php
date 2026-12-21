@@ -91,6 +91,7 @@ return [
         'district_categories' => env('GEOAPIFY_DISTRICT_CATEGORIES'),
         'district_cache_days' => (int) env('GEOAPIFY_DISTRICT_CACHE_DAYS', 90),
         // Only these districts, e.g. "Nashik,Osmanabad" on a test server (empty = all with hoardings).
+        // Super Admin → API Request Manager → District landmarks replaces it once saved there.
         'districts'         => env('GEOAPIFY_DISTRICTS'),
         'lang'              => env('GEOAPIFY_LANG', 'en'),
         // Our own ceiling per calendar day (free plan: 3,000 credits/day).

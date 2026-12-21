@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Services\Insights\DistrictPlacesService;
 use App\Http\Services\Insights\HoardingTrafficService;
 use App\Http\Services\Insights\MediaInsightsService;
 use App\Models\ApiUsageLog;
@@ -97,6 +98,94 @@ class ApiRequestManagerTest extends TestCase
             'frc' => 'FRC2', 'currentSpeed' => 30, 'freeFlowSpeed' => 50, 'currentTravelTime' => 120,
             'freeFlowTravelTime' => 72, 'confidence' => 0.9, 'roadClosure' => false,
         ]], 200)]);
+    }
+
+    /** Two districts with hoardings: the test media's, and another one. */
+    private function twoDistricts(): array
+    {
+        $a = DB::table('districts')->find($this->media->district_id);
+        $b = DB::table('districts')->where('id', '!=', $a->id)->first();
+        MediaManagement::forceCreate(array_merge(collect($this->media->getAttributes())->except('id')->all(), [
+            'hoarding_code' => 'HDAPX' . random_int(10000, 99999), 'district_id' => $b->id, 'state_id' => $b->state_id]));
+
+        return [$a, $b];
+    }
+
+    public function test_admin_chooses_the_districts_whose_landmarks_are_fetched(): void
+    {
+        [$a, $b] = $this->twoDistricts();
+        $page = route('media.insights.usage');
+        $save = fn (array $data) => $this->asAdmin()->from($page)->post(route('media.insights.usage.districts'), $data);
+        $automatic = fn () => app(DistrictPlacesService::class)->overview()->where('chosen', true)->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+        $every = app(DistrictPlacesService::class)->districts()->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+
+        $this->asAdmin()->get($page)->assertOk()->assertSee('District landmarks')->assertSee($a->district_name)->assertSee($b->district_name)
+            ->assertSee(DB::table('states')->where('id', $a->state_id)->value('state_name'));
+
+        // Only the ticked ones, for the daily run too.
+        $save(['mode' => 'chosen', 'districts' => [$b->id]])->assertRedirect($page . '#amDistricts')->assertSessionHas('success');
+        $this->assertSame([(int) $b->id], $automatic());
+        $this->assertSame((string) $b->id, config('services.geoapify.districts'));
+        $this->assertSame([], app(DistrictPlacesService::class)->due()->pluck('id')->diff([$b->id])->all());
+
+        // Nothing ticked, or a district without hoardings: refused, nothing changed.
+        $save(['mode' => 'chosen'])->assertSessionHasErrors('districts');
+        $save(['mode' => 'chosen', 'districts' => [99999999]])->assertSessionHas('error');
+        $save(['mode' => 'chosen', 'districts' => ['x']])->assertSessionHasErrors();
+        $this->assertSame([(int) $b->id], $automatic());
+
+        // Every district again, also when .env names some: the page decides once it is saved.
+        config(['services.geoapify.districts' => 'Nashik']);
+        $save(['mode' => 'all'])->assertSessionHas('success');
+        $this->assertSame($every, $automatic());
+
+        // The other settings on the page leave the choice alone.
+        $save(['mode' => 'chosen', 'districts' => [$a->id, $b->id]]);
+        ApiControl::save($this->defaults());
+        $this->assertEqualsCanonicalizing([(int) $a->id, (int) $b->id], $automatic());
+    }
+
+    public function test_fetch_now_saves_a_districts_landmarks_in_the_background(): void
+    {
+        config(['cache.stores.file' => ['driver' => 'array'], 'services.geoapify.key' => 'test-key', 'services.geoapify.requests_per_second' => 1000]);
+        [$a, $b] = $this->twoDistricts();
+        $state = DB::table('states')->where('id', $b->state_id)->value('state_name');
+        DB::table('place_results')->where('location_key', 'like', "district:{$b->id}%")->delete();
+        DB::table('api_usage_logs')->where('provider', 'geoapify')->where('requested_at', '>=', now()->startOfDay())->delete();   // rolled back; today's limit is free
+        $answer = true;
+        Http::fake(function ($r) use ($state, &$answer) {
+            return match (true) {
+                !$answer => Http::response(['message' => 'down'], 400),
+                str_contains($r->url(), '/v1/geocode/search') => Http::response(['results' => [['result_type' => 'county', 'state' => $state, 'place_id' => 'here', 'lat' => 20, 'lon' => 74]]]),
+                default => Http::response(['features' => $r['categories'] === 'education.school' ? [['properties' => ['name' => 'Fetched School', 'categories' => ['education.school'], 'city' => 'Town', 'lat' => 20.1, 'lon' => 74.1]]] : []]),
+            };
+        });
+        $url = route('media.insights.usage.districts.fetch', $b->id);
+        $row = fn () => app(DistrictPlacesService::class)->overview()->firstWhere('id', $b->id);
+
+        $this->postJson($url)->assertStatus(302);   // admins only
+        $this->assertNull($row()->fetched_at);
+
+        $this->asAdmin()->postJson($url)->assertOk();
+        $this->assertSame([1, false, true], [$row()->landmarks, $row()->running, $row()->ok]);
+        $this->assertStringContainsString('1 landmarks', $row()->message);
+        $this->asAdmin()->getJson(route('media.insights.usage.districts.status'))->assertOk()->assertExactJson(['running' => false]);
+        $this->asAdmin()->get(route('media.insights.usage'))->assertOk()->assertSee($row()->message);
+
+        // Geoapify fails: the reason is shown, the saved list stays.
+        $answer = false;
+        $this->asAdmin()->postJson($url)->assertOk();
+        $this->assertSame([1, false], [$row()->landmarks, $row()->ok]);
+
+        // Not started: another one is going, no hoardings there, Geoapify switched off.
+        app(DistrictPlacesService::class)->started($a);
+        $this->asAdmin()->getJson(route('media.insights.usage.districts.status'))->assertExactJson(['running' => true]);
+        $this->asAdmin()->postJson($url)->assertStatus(422)->assertJsonFragment(['message' => 'Another district is being fetched. Try again when it is done.']);
+        \Illuminate\Support\Facades\Cache::flush();
+        $this->asAdmin()->postJson(route('media.insights.usage.districts.fetch', 99999999))->assertStatus(422);
+        ApiControl::save($this->defaults(['geoapify_enabled' => false]));
+        $this->asAdmin()->postJson($url)->assertStatus(422)->assertJsonFragment(['message' => 'Geoapify is turned off. Turn it on first.']);
+        $this->asAdmin()->get(route('media.insights.usage'))->assertOk()->assertSee('Geoapify is switched off, so no district can be fetched.');
     }
 
     public function test_page_needs_admin_and_renders(): void
