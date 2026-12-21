@@ -138,4 +138,10 @@ return [
      */
     'sales_email' => env('SALES_EMAIL', env('ADMIN_EMAIL')),
 
+    /*
+     * Who else gets a copy (CC) of the login details emailed to a vendor; several
+     * addresses with commas. The copy carries the vendor's password.
+     */
+    'vendor_login_cc' => env('VENDOR_LOGIN_CC'),
+
 ];

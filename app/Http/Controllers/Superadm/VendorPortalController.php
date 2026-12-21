@@ -444,16 +444,21 @@ class VendorPortalController extends Controller
 
         $password = Str::password(10, true, true, false);
 
+        // A mistyped CC address must not stop the vendor's own email.
+        $cc = collect(explode(',', (string) config('mail.vendor_login_cc')))->map(fn ($a) => trim($a))
+            ->filter(fn ($a) => filter_var($a, FILTER_VALIDATE_EMAIL) && strcasecmp($a, $vendor->email) !== 0)
+            ->unique()->values()->all();
+
         try {
-            Mail::to($vendor->email)->send(new VendorCredentialsMail($vendor, $password));
+            Mail::to($vendor->email)->cc($cc)->send(new VendorCredentialsMail($vendor, $password));
         } catch (\Throwable $e) {
             Log::error('Vendor credentials mail failed: ' . $e->getMessage());
             return back()->with('error', 'The email could not be sent, so the password was not changed. Check the mail settings.');
         }
 
         $vendor->forceFill(['password' => Hash::make($password), 'credentials_sent_at' => now()])->save();
-        VendorAudit::adminDid($vendor->id, 'Login Details Sent', ['Email' => $vendor->email]);
+        VendorAudit::adminDid($vendor->id, 'Login Details Sent', ['Email' => $vendor->email] + ($cc ? ['CC' => implode(', ', $cc)] : []));
 
-        return back()->with('success', 'Login details emailed to ' . $vendor->email . '.');
+        return back()->with('success', 'Login details emailed to ' . $vendor->email . ($cc ? ', with a copy to ' . implode(', ', $cc) : '') . '.');
     }
 }

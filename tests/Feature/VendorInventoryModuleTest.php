@@ -1212,6 +1212,28 @@ class VendorInventoryModuleTest extends TestCase
         $this->artisan('schedule:list')->expectsOutputToContain('App\Models\PanelNotification')->assertSuccessful();
     }
 
+    public function test_login_details_are_copied_to_the_cc_address(): void
+    {
+        $send = function (?string $cc) {
+            Mail::fake();
+            config(['mail.vendor_login_cc' => $cc]);
+            $this->asAdmin()->post(route('admin.vendor.credentials', $this->vendor->id))->assertSessionHas('success');
+
+            return Mail::sent(VendorCredentialsMail::class)->sole();
+        };
+
+        $mail = $send('office@example.test, second@example.test');
+        $this->assertTrue($mail->hasTo($this->vendor->email) && $mail->hasCc('office@example.test') && $mail->hasCc('second@example.test'));
+        $this->assertStringContainsString('with a copy to office@example.test, second@example.test', session('success'));
+
+        // No CC set, a mistyped one, or the vendor's own address: only the vendor gets it.
+        foreach ([null, '', 'not-an-email', strtoupper($this->vendor->email)] as $cc) {
+            $mail = $send($cc);
+            $this->assertTrue($mail->hasTo($this->vendor->email));
+            $this->assertSame([], $mail->cc);
+        }
+    }
+
     public function test_admin_screens_and_credentials(): void
     {
         $media = $this->makeMedia($this->vendor, ['approval_status' => 'pending', 'is_active' => 0, 'submitted_by_vendor_id' => $this->vendor->id, 'submitted_at' => now()]);
