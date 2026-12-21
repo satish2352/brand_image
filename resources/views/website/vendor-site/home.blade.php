@@ -459,7 +459,9 @@
                 const list = box.querySelector('.vs-pick-list'), foot = box.querySelector('.vs-pick-foot');
                 const value = box.querySelector('[name=nearby_place]'), name = box.querySelector('[name=nearby_place_name]');
                 const COLLEGE = @json(\App\Http\Services\Insights\MediaInsightsService::COLLEGE_SPELLINGS); // typed spellings of "college"
-                const ICONS = [[/airport/i, 'fa-plane'], [/hospital|clinic|health|doctor/i, 'fa-hospital'], [/school|college|universit|education/i, 'fa-graduation-cap'], [/mall|market|shop|store/i, 'fa-bag-shopping'],
+                const ICONS = [[/airport/i, 'fa-plane'], [/railway/i, 'fa-train'], [/\bbus\b/i, 'fa-bus'], [/petrol/i, 'fa-gas-pump'], [/^hotel/i, 'fa-hotel'],
+                    [/restaurant/i, 'fa-utensils'], [/^bank/i, 'fa-building-columns'], [/stadium/i, 'fa-trophy'], [/cinema/i, 'fa-film'], [/temple|mosque|church|gurudwara|vihar|worship/i, 'fa-place-of-worship'],
+                    [/hospital|clinic|health|doctor/i, 'fa-hospital'], [/school|college|universit|education/i, 'fa-graduation-cap'], [/mall|market|shop|store/i, 'fa-bag-shopping'],
                     [/park|garden/i, 'fa-tree'], [/office|company|commercial|business/i, 'fa-building'], [/attraction|sight|touris|temple/i, 'fa-landmark']];
                 let active = -1, page = 1, more = false, loading = null, timer = null;
 

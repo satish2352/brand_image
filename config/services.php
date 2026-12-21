@@ -87,7 +87,7 @@ return [
             . 'healthcare.hospital,healthcare.clinic_or_praxis,leisure.park,'
             . 'tourism.attraction,tourism.sights'),
         // Whole-district lists for the Nearby Landmark search (insights:district-places):
-        // what to list (empty = the same types as 'categories', and airports), and the days a list is kept.
+        // what to list (empty = the types in 'categories', and stations, temples, hotels …), and the days a list is kept.
         'district_categories' => env('GEOAPIFY_DISTRICT_CATEGORIES'),
         'district_cache_days' => (int) env('GEOAPIFY_DISTRICT_CACHE_DAYS', 90),
         // Only these districts, e.g. "Nashik,Osmanabad" on a test server (empty = all with hoardings).
