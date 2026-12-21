@@ -66,9 +66,70 @@ class DistrictPlacesService
             ->where('m.is_active', 1)
             ->groupBy('d.id', 'd.district_name', 's.state_name')
             ->orderByRaw('COUNT(*) DESC')
-            ->get(['d.id', 'd.district_name', 's.state_name'])
+            ->get(['d.id', 'd.district_name', 's.state_name', DB::raw('COUNT(*) as hoardings')])
             ->when($only, fn ($all) => $all->filter(fn ($d) => array_intersect($only, array_map('mb_strtolower',
                 [(string) $d->id, $d->district_name, ...GeoapifyPlacesService::districtNames($d->district_name)])))->values());
+    }
+
+    /**
+     * Every district with active hoardings for the admin page: its saved list, whether
+     * it is fetched automatically (`chosen`), and the last "Fetch now".
+     */
+    public function overview(): Collection
+    {
+        $lists = PlaceResult::where('location_key', 'like', 'district:%')
+            ->get(['location_key', 'place_count', 'fetched_at', 'expires_at'])
+            ->groupBy(fn ($r) => (int) explode(':', $r->location_key)[1]);
+        $credits = ApiUsageLog::where('source', self::SOURCE)->where('status', ApiUsageLog::SUCCESS)
+            ->orderBy('id')->pluck('credits_consumed', 'location_key');
+        $chosen = $this->districts(config('services.geoapify.districts'))->pluck('id')->all();
+        $due = $this->due()->pluck('id')->all();
+
+        return $this->districts()->each(function ($d) use ($lists, $credits, $chosen, $due) {
+            $list = $lists[$d->id] ?? null;
+            $run = Cache::get(self::runKey((int) $d->id), []);
+            $d->landmarks = (int) $list?->sum('place_count');
+            $d->fetched_at = $list?->max('fetched_at');
+            $d->expires_at = $list?->min('expires_at');
+            $d->credits = $credits[self::key((int) $d->id)] ?? null;
+            $d->chosen = in_array($d->id, $chosen, true);
+            $d->due = in_array($d->id, $due, true);
+            $d->running = $run['running'] ?? false;
+            $d->ok = $run['ok'] ?? null;
+            $d->message = $run['message'] ?? null;
+        });
+    }
+
+    /** Whether a "Fetch now" of any district is still going. */
+    public function running(): bool
+    {
+        return $this->districts()->contains(fn ($d) => Cache::get(self::runKey((int) $d->id))['running'] ?? false);
+    }
+
+    /** "Fetch now" was pressed. Forgotten after 20 minutes, should the server stop on the way. */
+    public function started(object $district): void
+    {
+        Cache::put(self::runKey((int) $district->id), ['running' => true], 1200);
+    }
+
+    /** Fetch one district for the admin page, and keep the result to show there for a day. */
+    public function fetchNow(object $district): void
+    {
+        try {
+            $r = $this->refresh($district);
+            if ($r['status'] === ApiUsageLog::SUCCESS) {
+                $this->insights->rebuildPlaceIndex();
+            }
+        } catch (Throwable $e) {
+            report($e);
+            $r = ['status' => ApiUsageLog::FAILED, 'message' => 'Unexpected error; see the application log.'];
+        }
+        Cache::put(self::runKey((int) $district->id), ['running' => false, 'ok' => $r['status'] === ApiUsageLog::SUCCESS, 'message' => $r['message']], 86400);
+    }
+
+    private static function runKey(int $districtId): string
+    {
+        return 'insights:district-run:' . $districtId;
     }
 
     /**

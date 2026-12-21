@@ -459,6 +459,9 @@
             </div>
         </div>
 
+        {{-- ================= DISTRICT LANDMARKS ================= --}}
+        @include('superadm.insights.districts', ['geo' => $byKey['geoapify']])
+
         {{-- ================= LAST 14 DAYS ================= --}}
         <div class="am-card">
             <div class="am-head">Requests, last 14 days <span style="font-weight:400;font-size:13px">Billed requests (Geoapify: credits)</span></div>
