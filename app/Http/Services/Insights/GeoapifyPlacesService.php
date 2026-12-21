@@ -33,7 +33,6 @@ class GeoapifyPlacesService implements PlacesProvider
 {
     /* Readable labels for the categories we request, most specific first. */
     private const LABELS = [
-        'airport'                     => ['Airport', 'Travel'],
         'education.university'        => ['University', 'Education'],
         'education.college'           => ['College', 'Education'],
         'education.school'            => ['School', 'Education'],
@@ -51,6 +50,31 @@ class GeoapifyPlacesService implements PlacesProvider
         'office.financial'            => ['Financial Office', 'Office'],
         'office.coworking'            => ['Coworking', 'Office'],
         'office'                      => ['Office', 'Office'],
+    ];
+
+    /* Asked for whole districts only (Nearby Landmark search), on top of the types
+       above: the hoardings' own places, and so their scores, stay as they are. */
+    private const DISTRICT_CATEGORIES = 'airport,public_transport.train,public_transport.bus,religion.place_of_worship,'
+        . 'accommodation.hotel,service.vehicle.fuel,service.financial.bank,sport.stadium,entertainment.cinema,catering.restaurant';
+
+    /* Their labels, most specific first. People search for the words in them. */
+    private const DISTRICT_LABELS = [
+        'airport'                                => ['Airport', 'Travel'],
+        'public_transport.train'                 => ['Railway Station', 'Travel'],
+        'public_transport.bus'                   => ['Bus Stand / Stop', 'Travel'],
+        'religion.place_of_worship.hinduism'     => ['Temple / Mandir', 'Religion'],
+        'religion.place_of_worship.jainism'      => ['Jain Temple / Mandir', 'Religion'],
+        'religion.place_of_worship.buddhism'     => ['Buddhist Vihar', 'Religion'],
+        'religion.place_of_worship.sikhism'      => ['Gurudwara', 'Religion'],
+        'religion.place_of_worship.islam'        => ['Mosque / Dargah', 'Religion'],
+        'religion.place_of_worship.christianity' => ['Church', 'Religion'],
+        'religion.place_of_worship'              => ['Place of Worship', 'Religion'],
+        'accommodation.hotel'                    => ['Hotel', 'Travel'],
+        'service.vehicle.fuel'                   => ['Petrol Pump', 'Travel'],
+        'service.financial.bank'                 => ['Bank', 'Office'],
+        'sport.stadium'                          => ['Stadium / Ground', 'Leisure'],
+        'entertainment.cinema'                   => ['Cinema / Theatre', 'Leisure'],
+        'catering.restaurant'                    => ['Restaurant', 'Commercial'],
     ];
 
     public function name(): string
@@ -137,7 +161,7 @@ class GeoapifyPlacesService implements PlacesProvider
 
     public function districtCategories(): string
     {
-        return (string) (config('services.geoapify.district_categories') ?: $this->categories() . ',airport');
+        return (string) (config('services.geoapify.district_categories') ?: $this->categories() . ',' . self::DISTRICT_CATEGORIES);
     }
 
     /**
@@ -291,10 +315,14 @@ class GeoapifyPlacesService implements PlacesProvider
             if (array_intersect(['airport.military', 'airport.private', 'airport.gliding'], $kinds) && !in_array('airport.international', $kinds, true)) {
                 continue;
             }
+            $label = $this->label($kinds, self::DISTRICT_LABELS + self::LABELS)[0];
+            if ($label === 'Place of Worship' && preg_match('/mandir|temple|मंदिर/iu', $name)) { // its religion is not filled in
+                $label = 'Temple / Mandir';
+            }
             $town = $p['city'] ?? $p['town'] ?? $p['village'] ?? preg_replace('/ Subdistrict$/', '', (string) ($p['county'] ?? ''));
             $places[] = [
                 'title'    => $name,
-                'category' => $this->label(array_values((array) ($p['categories'] ?? [])))[0],
+                'category' => $label,
                 'town'     => trim((string) $town),
                 'lat'      => (float) $p['lat'],
                 'lng'      => (float) $p['lon'],
@@ -400,9 +428,9 @@ class GeoapifyPlacesService implements PlacesProvider
     }
 
     /** Most specific label we know for a place's category keys. */
-    private function label(array $categories): array
+    private function label(array $categories, array $labels = self::LABELS): array
     {
-        foreach (self::LABELS as $key => $label) {
+        foreach ($labels as $key => $label) {
             foreach ($categories as $c) {
                 if ($c === $key || str_starts_with($c, $key . '.')) {
                     return $label;
