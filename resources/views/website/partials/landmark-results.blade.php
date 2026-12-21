@@ -42,6 +42,9 @@
     .lm-key span { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
     .lm-key i { width: 12px; height: 12px; border-radius: 50%; }
     .lm-key svg { width: 12px; height: 16px; }
+    /* A landmark's name beside its dot. */
+    .lm-label { position: absolute; left: 0; top: 0; box-sizing: border-box; width: max-content; max-width: 130px; padding: 2px 6px; border-radius: 6px; background: rgba(255, 255, 255, .94); box-shadow: 0 1px 3px rgba(15, 23, 42, .3); font: 600 12px/1.25 'Montserrat', sans-serif; color: #4C1D95; overflow-wrap: anywhere; cursor: pointer; }
+    .lm-label.is-chosen { background: #6D28D9; color: #fff; }
 </style>
 <section class="lm" id="landmarkResults" aria-label="Landmarks of this search">
     @if ($lmOne)
@@ -100,7 +103,8 @@
         const root = document.getElementById('landmarkResults');
         const places = @json($lmPins);
         const meters = {{ (int) $landmarks['meters'] }}, one = {{ $lmOne ? 'true' : 'false' }};
-        let map = null, circle = null, key = null;
+        let map = null, circle = null, key = null, chosen = null, timer = null;
+        const labels = [];
 
         const item = i => root.querySelector('[data-lm="' + i + '"]');
 
@@ -118,10 +122,66 @@
             line.append(text);
             key.append(line);
         }
+
+        function show(i) {
+            toggle(i, true);
+            mark(i, true);
+            item(i).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        // The names beside the dots: as many as fit without covering a pin, a dot or each other.
+        // Zooming in makes room for more; the chosen landmark's name comes first.
+        function names() {
+            const size = map.getSize(), box = map.getContainer().getBoundingClientRect();
+            const at = places.map(p => map.latLngToContainerPoint([p.lat, p.lng]));
+            const seen = at.map(c => c.x > 0 && c.y > 0 && c.x < size.x && c.y < size.y);
+            const taken = at.filter((c, i) => seen[i]).map(c => [c.x - 8, c.y - 8, c.x + 8, c.y + 8]);
+            map.getContainer().parentElement.querySelectorAll('.leaflet-marker-icon, .leaflet-control, .vs-legend').forEach(function (el) {
+                const r = el.getBoundingClientRect();
+                if (r.width) taken.push([r.left - box.left, r.top - box.top, r.right - box.left, r.bottom - box.top]);
+            });
+            const free = (l, t, w, h) => l >= 2 && t >= 2 && l + w <= size.x - 2 && t + h <= size.y - 2
+                && !taken.some(r => l < r[2] + 2 && l + w > r[0] - 2 && t < r[3] + 2 && t + h > r[1] - 2);
+
+            places.map((p, i) => i).sort((a, b) => (b === chosen) - (a === chosen)).forEach(function (i) {
+                let label = labels[i];
+                if (!seen[i]) {
+                    if (label) label.el.style.display = 'none';
+                    return;
+                }
+                if (!label) {
+                    const el = L.DomUtil.create('div', 'lm-label leaflet-zoom-hide', map.getPane('landmarkNames'));
+                    el.textContent = places[i].name;
+                    el.addEventListener('click', () => show(i));
+                    const text = document.createRange();   // a wrapped name: no wider than its longest line
+                    text.selectNodeContents(el);
+                    el.style.width = Math.ceil(text.getBoundingClientRect().width) + 13 + 'px';
+                    label = labels[i] = { el: el, w: el.offsetWidth, h: el.offsetHeight };
+                }
+                const x = at[i].x, y = at[i].y, w = label.w, h = label.h;
+                const spots = [[x + 11, y - h / 2], [x - 11 - w, y - h / 2], [x - w / 2, y - 11 - h], [x - w / 2, y + 11],
+                    [x + 4, y - 11 - h], [x + 4, y + 11], [x - 4 - w, y - 11 - h], [x - 4 - w, y + 11]];
+                const spot = spots.find(s => free(s[0], s[1], w, h)) || (i === chosen ? spots[0] : null);
+                label.el.style.display = spot ? '' : 'none';
+                label.el.classList.toggle('is-chosen', i === chosen);
+                if (!spot) return;
+                L.DomUtil.setPosition(label.el, map.containerPointToLayerPoint(spot).round());
+                taken.push([spot[0], spot[1], spot[0] + w, spot[1] + h]);
+            });
+        }
+
+        // After the hoarding pins have settled: they split and join when the map is zoomed.
+        function placeNames() {
+            clearTimeout(timer);
+            timer = setTimeout(names, 350);
+        }
+
         // The landmark's distance circle; with `go` the map moves there too.
         function mark(i, go) {
             if (!map) return;
             const at = [places[i].lat, places[i].lng];
+            chosen = i;
+            placeNames();
             if (!circle) {
                 circle = L.circle(at, { radius: meters, color: '#7C3AED', weight: 2, dashArray: '6 5', fillOpacity: .07, interactive: false }).addTo(map);
                 explain('<i style="border:1.5px dashed #7C3AED"></i>', @json('Within ' . $landmarks['distance']));
@@ -159,10 +219,17 @@
                     explain('<svg viewBox="0 0 32 44" aria-hidden="true"><path d="M16 0C7.16 0 0 7.16 0 16c0 11.5 16 28 16 28s16-16.5 16-28C32 7.16 24.84 0 16 0z" fill="#F97316"/><circle cx="16" cy="16" r="6" fill="#fff"/></svg>', 'Hoarding');
                 }
                 explain('<i style="background:#7C3AED"></i>', 'Landmark');
+                map.createPane('landmarkNames').style.zIndex = 590;   // under the hoarding pins
+                map.on('zoomstart', () => labels.forEach(l => { l.el.style.display = 'none'; }));
+                map.on('moveend zoomend resize', placeNames);
+                map.on('layeradd layerremove', e => { if (e.layer instanceof L.Marker) placeNames(); });   // a hoarding pin came or went
+                placeNames();
                 places.forEach(function (p, i) {
-                    L.circleMarker([p.lat, p.lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#7C3AED', fillOpacity: 1 })
+                    const dot = L.circleMarker([p.lat, p.lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#7C3AED', fillOpacity: 1 })
                         .bindTooltip(p.name.replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'))
-                        .on('click', function () { toggle(i, true); mark(i, true); item(i).scrollIntoView({ behavior: 'smooth', block: 'nearest' }); })
+                        .on('click', () => show(i))
+                        // The name on hover, where there was no room to show it.
+                        .on('tooltipopen', function () { if (labels[i] && labels[i].el.style.display !== 'none') dot.closeTooltip(); })
                         .addTo(map);
                 });
                 root.querySelectorAll('.lm-tomap').forEach(b => { b.hidden = false; });
