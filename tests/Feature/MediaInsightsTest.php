@@ -616,27 +616,28 @@ class MediaInsightsTest extends TestCase
         $this->districtsOfTheTowns();
         $this->fakeDistrict();
 
-        $this->artisan('insights:district-places')->expectsOutputToContain('Nashik: 3 landmarks (14 credits)')->assertExitCode(0);
+        $this->artisan('insights:district-places')->expectsOutputToContain('Nashik: 4 landmarks (15 credits)')->assertExitCode(0);
 
-        // The same landmark types as near hoardings, for the whole district; offices last.
+        // The same landmark types as near hoardings, and airports, for the whole district; offices last.
         $asked = Http::recorded(fn(HttpRequest $r) => str_contains($r->url(), '/v2/places') && $r['filter'] === 'place:nashik-area')->map(fn($pair) => $pair[0]['categories'])->values();
-        $this->assertEqualsCanonicalizing([...explode(',', config('services.geoapify.categories')), 'healthcare'], $asked->all());   // clinics are partly filed there
+        $this->assertEqualsCanonicalizing([...explode(',', config('services.geoapify.categories')), 'airport', 'healthcare'], $asked->all());   // clinics are partly filed there
         $this->assertSame(['office', 'building.commercial'], $asked->slice(-2)->values()->all());
 
         // Saved once for the district: named places only, and only what the search needs.
         $saved = PlaceResult::where('location_key', 'district:50')->firstOrFail();
         $this->assertSame(['title' => 'Sinnar College', 'category' => 'College', 'town' => 'Sinnar', 'lat' => 19.845, 'lng' => 73.998], $saved->places[0]);
-        $this->assertSame(3, $saved->place_count);
+        $this->assertSame(4, $saved->place_count);
         $this->assertStringNotContainsString(self::GEO_KEY, json_encode($saved->toArray()));
 
-        // Counted in the daily credits (1 to find the district, 1 for each of the 13 requests), but not as a hoarding.
+        // Counted in the daily credits (1 to find the district, 1 for each of the 14 requests), but not as a hoarding.
         $log = ApiUsageLog::where('location_key', 'district:50')->firstOrFail();
-        $this->assertSame(['success', 14, 'district'], [$log->status, (int) $log->credits_consumed, $log->source]);
+        $this->assertSame(['success', 15, 'district'], [$log->status, (int) $log->credits_consumed, $log->source]);
         $this->assertSame(0, ApiUsageLog::where('source', 'scheduler')->count());
 
         // All the district's colleges and malls, near a hoarding or not.
         $this->assertSame(['KTHM College', 'Sinnar College'], $this->nearbyNames('state_id=27&district_id=50&q=college'));
         $this->assertSame(['City Mall'], $this->nearbyNames('district_id=50&q=mall'));
+        $this->assertSame(['Nashik Airport'], $this->nearbyNames('district_id=50&q=airport'));   // not the army airfield
         $this->assertSame(['College · Nashik', 'College · Sinnar'],
             array_column($this->getJson($this->url('/ajax/nearby-places?district_id=50&q=collage'))->json('results'), 'detail'));
         // A town shows its own; the other district and no filter at all are untouched.
@@ -790,7 +791,8 @@ class MediaInsightsTest extends TestCase
         $place = fn(string $name, string $category, string $town, float $lat, float $lng) => ['properties' => array_filter(
             ['name' => $name, 'categories' => [strtok($category, '.'), $category], 'city' => $town, 'lat' => $lat, 'lon' => $lng])];
         $features = [$place('Sinnar College', 'education.college', 'Sinnar', 19.845, 73.998), $place('City Mall', 'commercial.shopping_mall', 'Nashik', 19.99, 73.79),
-            $place('KTHM College', 'education.college', 'Nashik', 20.0063, 73.7381)];   // also near a hoarding: listed once
+            $place('KTHM College', 'education.college', 'Nashik', 20.0063, 73.7381),   // also near a hoarding: listed once
+            $place('Nashik Airport', 'airport.international', 'Ozar', 20.1135, 73.8964), $place('Army Airfield', 'airport.military', 'Nashik', 19.965, 73.8086)];
         for ($i = 0; $i < 18; $i++) {
             $features[] = $place('', 'education.school', 'Nashik', 20 + $i / 100, 73.7);
         }
@@ -849,6 +851,18 @@ class MediaInsightsTest extends TestCase
         $one = $near->panel(['nearby_place' => self::LAT . ',' . self::LNG, 'nearby_place_name' => 'KTHM College'], $media);
         $this->assertSame([null, 'KTHM College', 2], [$one['term'], $one['places'][0]['name'], $one['places'][0]['count']]);
         $this->assertNull($near->panel([], $media));
+
+        // 15 km away: within 20 km, not within 10 km; a distance that is not offered means 1 km.
+        $away = fn(int $m) => $near->panel(['nearby_place' => (self::LAT + 0.135) . ',' . self::LNG, 'nearby_distance' => $m], $media);
+        $this->assertSame([['10 km', 0], ['20 km', 2], ['1 km', 0]], array_map(fn($m) => [$away($m)['distance'], $away($m)['places'][0]['count']], [10000, 20000, 15000]));
+        $this->assertEqualsWithDelta(15011, $away(20000)['places'][0]['media'][0]['m'], 5);
+
+        // 25 hoardings are listed under a landmark, only 10 when there are hundreds of landmarks.
+        $many = collect(range(1, 40))->map(fn($i) => (object) ['id' => $i, 'latitude' => self::LAT, 'longitude' => self::LNG, 'media_title' => "Site $i"]);
+        $this->assertSame([40, 25], [$near->panel($filters, $many)['places'][0]['count'], count($near->panel($filters, $many)['places'][0]['media'])]);
+        $this->savedPlaces(1, array_map(fn($i) => ['title' => "Village School $i", 'category' => 'School', 'lat' => 19 + $i / 1000, 'lng' => 74.9], range(1, 400)));
+        app(\App\Http\Services\Insights\MediaInsightsService::class)->rebuildPlaceIndex();
+        $this->assertCount(10, $near->panel($filters, $many)['places'][0]['media']);
         $this->assertNull(LandmarkResults::term('all:<script>'));
         $this->assertNull(LandmarkResults::term(['all:school']));
         $this->assertSame(['950 m', '1 km', '2.3 km'], array_map([LandmarkResults::class, 'distance'], [950, 1000, 2349]));

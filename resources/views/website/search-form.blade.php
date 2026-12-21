@@ -1492,7 +1492,7 @@
             return { district_id: $('#district_id').val() || '', state_id: $('#state_id').val() || '' };
         }
 
-        const icons = [[/hospital|clinic|health|doctor/i, 'bi-hospital'], [/school|college|universit|education/i, 'bi-mortarboard-fill'], [/mall|market|shop|store/i, 'bi-bag-fill'],
+        const icons = [[/airport/i, 'bi-airplane-fill'], [/hospital|clinic|health|doctor/i, 'bi-hospital'], [/school|college|universit|education/i, 'bi-mortarboard-fill'], [/mall|market|shop|store/i, 'bi-bag-fill'],
             [/park|garden/i, 'bi-tree-fill'], [/office|company|commercial|business/i, 'bi-building'], [/attraction|sight|touris|temple/i, 'bi-bank2']];
 
         // The text with every searched word marked, built from text nodes only.

@@ -121,6 +121,8 @@ class LandmarkResults
             }
         }
         $grid = $this->grid($points, $meters);
+        // Hundreds of landmarks: only the nearest 10 hoardings of each, to keep the page light.
+        $listed = max(10, min(self::MAX_MEDIA, intdiv(3000, max(1, count($landmarks)))));
 
         $with = $without = [];
         foreach ($landmarks as $l) {
@@ -133,7 +135,7 @@ class LandmarkResults
                 'code'  => (string) ($n[0]['media']->hoarding_code ?? ''),
                 'price' => (float) ($n[0]['media']->price ?? 0),
                 'm'     => (int) round($n[1]),
-            ], array_slice($near, 0, self::MAX_MEDIA));
+            ], array_slice($near, 0, $listed));
             $near ? $with[] = $l : $without[] = $l;
         }
 

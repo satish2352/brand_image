@@ -33,6 +33,7 @@ class GeoapifyPlacesService implements PlacesProvider
 {
     /* Readable labels for the categories we request, most specific first. */
     private const LABELS = [
+        'airport'                     => ['Airport', 'Travel'],
         'education.university'        => ['University', 'Education'],
         'education.college'           => ['College', 'Education'],
         'education.school'            => ['School', 'Education'],
@@ -136,7 +137,7 @@ class GeoapifyPlacesService implements PlacesProvider
 
     public function districtCategories(): string
     {
-        return (string) (config('services.geoapify.district_categories') ?: $this->categories());
+        return (string) (config('services.geoapify.district_categories') ?: $this->categories() . ',airport');
     }
 
     /**
@@ -283,6 +284,11 @@ class GeoapifyPlacesService implements PlacesProvider
             $p = $feature['properties'] ?? [];
             $name = trim((string) ($p['name'] ?? ''));
             if ($name === '' || !is_numeric($p['lat'] ?? null) || !is_numeric($p['lon'] ?? null)) {
+                continue;
+            }
+            // Airports for passengers only, not army, private or gliding airfields.
+            $kinds = (array) ($p['categories'] ?? []);
+            if (array_intersect(['airport.military', 'airport.private', 'airport.gliding'], $kinds) && !in_array('airport.international', $kinds, true)) {
                 continue;
             }
             $town = $p['city'] ?? $p['town'] ?? $p['village'] ?? preg_replace('/ Subdistrict$/', '', (string) ($p['county'] ?? ''));

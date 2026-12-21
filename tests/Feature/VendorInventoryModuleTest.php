@@ -952,7 +952,10 @@ class VendorInventoryModuleTest extends TestCase
 
         // No hoarding close enough: the schools are still listed, with what to do.
         $this->post(route('website.search'), ['nearby_place' => 'all:zz beta school', 'nearby_distance' => 500] + $query)->assertOk()
-            ->assertSee('“zz beta school”: 1 landmark')->assertSee('None has a hoarding within 500 m')->assertSee('Zz Beta School');
+            ->assertSee('“zz beta school”: 1 landmark')->assertSee('None has a hoarding within 500 m. Choose a larger distance')->assertSee('Zz Beta School');
+        // Already the largest distance: no such hint.
+        $this->post(route('website.search'), ['nearby_place' => 'all:zz beta school', 'nearby_distance' => 20000] + $query)->assertOk()
+            ->assertSee('None has a hoarding within 20 km.')->assertDontSee('Choose a larger distance');
 
         // One landmark: its distance to each hoarding.
         $this->post(route('website.search'), ['nearby_place' => '20.5088,74.5379', 'nearby_place_name' => 'Zz Alpha School'] + $query)->assertOk()

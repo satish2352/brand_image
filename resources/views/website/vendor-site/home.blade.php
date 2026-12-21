@@ -459,7 +459,7 @@
                 const list = box.querySelector('.vs-pick-list'), foot = box.querySelector('.vs-pick-foot');
                 const value = box.querySelector('[name=nearby_place]'), name = box.querySelector('[name=nearby_place_name]');
                 const COLLEGE = @json(\App\Http\Services\Insights\MediaInsightsService::COLLEGE_SPELLINGS); // typed spellings of "college"
-                const ICONS = [[/hospital|clinic|health|doctor/i, 'fa-hospital'], [/school|college|universit|education/i, 'fa-graduation-cap'], [/mall|market|shop|store/i, 'fa-bag-shopping'],
+                const ICONS = [[/airport/i, 'fa-plane'], [/hospital|clinic|health|doctor/i, 'fa-hospital'], [/school|college|universit|education/i, 'fa-graduation-cap'], [/mall|market|shop|store/i, 'fa-bag-shopping'],
                     [/park|garden/i, 'fa-tree'], [/office|company|commercial|business/i, 'fa-building'], [/attraction|sight|touris|temple/i, 'fa-landmark']];
                 let active = -1, page = 1, more = false, loading = null, timer = null;
 

@@ -9,6 +9,7 @@
     $lmFirst = 10; // rows shown before "Show all"
     $lmOne = $landmarks['term'] === null;
     $lmRows = $landmarks['places'];
+    $lmFurther = $landmarks['meters'] < max(\App\Http\Repository\Website\HomeRepository::NEARBY_DISTANCES) ? ' Choose a larger distance in “Within”.' : '';
     $lmPins = array_map(fn ($l) => ['name' => $l['name'], 'lat' => $l['lat'], 'lng' => $l['lng']], $lmRows);
 @endphp
 <style>
@@ -49,7 +50,7 @@
 <section class="lm" id="landmarkResults" aria-label="Landmarks of this search">
     @if ($lmOne)
         <h2>{{ $lmRows[0]['name'] }}</h2>
-        <p class="lm-sub">{{ $lmRows[0]['count'] ? $lmRows[0]['count'] . ' ' . Str::plural('hoarding', $lmRows[0]['count']) : 'No hoarding' }} within {{ $landmarks['distance'] }}{{ $lmRows[0]['count'] ? '' : '. Choose a larger distance in “Within”' }}.</p>
+        <p class="lm-sub">{{ $lmRows[0]['count'] ? $lmRows[0]['count'] . ' ' . Str::plural('hoarding', $lmRows[0]['count']) : 'No hoarding' }} within {{ $landmarks['distance'] }}.{{ $lmRows[0]['count'] ? '' : $lmFurther }}</p>
     @else
         <h2>“{{ $landmarks['term'] }}”: {{ number_format($landmarks['total']) }} {{ Str::plural('landmark', $landmarks['total']) }}</h2>
         <p class="lm-sub">
@@ -58,7 +59,7 @@
             @elseif ($landmarks['near'])
                 {{ number_format($landmarks['near']) }} {{ $landmarks['near'] === 1 ? 'has' : 'have' }} hoardings within {{ $landmarks['distance'] }}.
             @else
-                None has a hoarding within {{ $landmarks['distance'] }}. Choose a larger distance in “Within”.
+                None has a hoarding within {{ $landmarks['distance'] }}.{{ $lmFurther }}
             @endif
         </p>
     @endif
@@ -66,12 +67,12 @@
         <ul class="lm-list">
             @foreach ($lmRows as $i => $l)
                 <li data-lm="{{ $i }}" @if ($i >= $lmFirst) hidden @endif>
-                    <button type="button" class="lm-row" aria-expanded="{{ $lmOne ? 'true' : 'false' }}">
+                    <button type="button" class="lm-row" aria-expanded="{{ $lmOne && $l['count'] ? 'true' : 'false' }}">
                         <span class="lm-dot" aria-hidden="true"></span>
                         <span class="lm-name"><b>{{ $l['name'] }}</b>@if ($l['detail'])<small>{{ $l['detail'] }}</small>@endif</span>
                         <span class="lm-count {{ $l['count'] ? 'has' : '' }}">{{ $l['count'] ? $l['count'] . ' ' . Str::plural('hoarding', $l['count']) : 'None within ' . $landmarks['distance'] }}</span>
                     </button>
-                    <div class="lm-media" @unless ($lmOne) hidden @endunless>
+                    <div class="lm-media" @unless ($lmOne && $l['count']) hidden @endunless>
                         @foreach ($l['media'] as $m)
                             <div>
                                 <a href="{{ $mediaUrl($m['id']) }}">{{ $m['title'] ?: $m['code'] }}</a>
@@ -125,7 +126,7 @@
 
         function show(i) {
             toggle(i, true);
-            mark(i, true);
+            mark(i);
             item(i).scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
 
@@ -176,8 +177,8 @@
             timer = setTimeout(names, 350);
         }
 
-        // The landmark's distance circle; with `go` the map moves there too.
-        function mark(i, go) {
+        // The landmark's distance circle, filling the map.
+        function mark(i) {
             if (!map) return;
             const at = [places[i].lat, places[i].lng];
             chosen = i;
@@ -187,7 +188,7 @@
                 explain('<i style="border:1.5px dashed #7C3AED"></i>', @json('Within ' . $landmarks['distance']));
             }
             circle.setLatLng(at);
-            if (go) map.fitBounds(circle.getBounds(), { padding: [20, 20] });
+            map.fitBounds(circle.getBounds(), { padding: [20, 20] });
         }
 
         root.addEventListener('click', function (e) {
@@ -196,7 +197,7 @@
                 const i = +e.target.closest('[data-lm]').dataset.lm;
                 const open = toMap || row.getAttribute('aria-expanded') !== 'true';
                 if (row) toggle(i, open);
-                if (open) mark(i, true);
+                if (open) mark(i);
                 if (toMap && map) map.getContainer().scrollIntoView({ behavior: 'smooth', block: 'center' });
             } else if (e.target.id === 'lmMore') {
                 root.querySelectorAll('[data-lm]').forEach(li => { li.hidden = false; });
@@ -233,7 +234,8 @@
                         .addTo(map);
                 });
                 root.querySelectorAll('.lm-tomap').forEach(b => { b.hidden = false; });
-                if (one) mark(0, false);
+                // One landmark: show its whole circle, once the page has zoomed to its hoardings.
+                if (one) setTimeout(() => mark(0), 400);
             }
         };
     })();

@@ -11,7 +11,7 @@ use App\Support\RadiusRange;
 class HomeRepository
 {
     /* Distances (metres) the Nearby Landmark filter offers. */
-    public const NEARBY_DISTANCES = [500, 1000, 2000, 3000, 5000];
+    public const NEARBY_DISTANCES = [500, 1000, 2000, 3000, 5000, 10000, 20000];
 
     public function searchMedia(array $filters)
     {
