@@ -90,6 +90,8 @@ return [
         // what to list (empty = the same types as 'categories'), and the days a list is kept.
         'district_categories' => env('GEOAPIFY_DISTRICT_CATEGORIES'),
         'district_cache_days' => (int) env('GEOAPIFY_DISTRICT_CACHE_DAYS', 90),
+        // Only these districts, e.g. "Nashik,Osmanabad" on a test server (empty = all with hoardings).
+        'districts'         => env('GEOAPIFY_DISTRICTS'),
         'lang'              => env('GEOAPIFY_LANG', 'en'),
         // Our own ceiling per calendar day (free plan: 3,000 credits/day).
         // Kept below the plan so manual refreshes always have headroom.

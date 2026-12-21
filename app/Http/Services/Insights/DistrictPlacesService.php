@@ -39,7 +39,10 @@ class DistrictPlacesService
         return 'district:' . $districtId;
     }
 
-    /** Districts with active hoardings whose list is missing, old or of other categories; most hoardings first. */
+    /**
+     * Districts with active hoardings whose list is missing, old or of other categories;
+     * most hoardings first. Only those of services.geoapify.districts, when it is set.
+     */
     public function due(): Collection
     {
         $saved = PlaceResult::where('location_key', 'like', 'district:%')
@@ -48,21 +51,24 @@ class DistrictPlacesService
             ->pluck('location_key')
             ->all();
 
-        return $this->districts()->reject(fn ($d) => in_array(self::key((int) $d->id), $saved, true))->values();
+        return $this->districts(config('services.geoapify.districts'))->reject(fn ($d) => in_array(self::key((int) $d->id), $saved, true))->values();
     }
 
-    /** Every district with active hoardings, or just one. */
-    public function districts(?int $only = null): Collection
+    /** Every district with active hoardings, or only some: names or ids, like "Nashik,Osmanabad". */
+    public function districts(?string $only = null): Collection
     {
+        $only = array_filter(array_map(fn ($d) => mb_strtolower(trim($d)), explode(',', (string) $only)));
+
         return DB::table('districts as d')
             ->join('states as s', 's.id', '=', 'd.state_id')
             ->join('media_management as m', 'm.district_id', '=', 'd.id')
             ->where('m.is_deleted', 0)
             ->where('m.is_active', 1)
-            ->when($only, fn ($q) => $q->where('d.id', $only))
             ->groupBy('d.id', 'd.district_name', 's.state_name')
             ->orderByRaw('COUNT(*) DESC')
-            ->get(['d.id', 'd.district_name', 's.state_name']);
+            ->get(['d.id', 'd.district_name', 's.state_name'])
+            ->when($only, fn ($all) => $all->filter(fn ($d) => array_intersect($only, array_map('mb_strtolower',
+                [(string) $d->id, $d->district_name, ...GeoapifyPlacesService::districtNames($d->district_name)])))->values());
     }
 
     /**
@@ -126,7 +132,6 @@ class DistrictPlacesService
                 ]);
             }
         });
-
 
         return ['status' => ApiUsageLog::SUCCESS, 'message' => count($res['places']) . " landmarks ({$res['credits']} credits)"
             . ($res['cut'] ? '; credit limit per district reached, some offices or other places are missing' : '')];

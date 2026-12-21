@@ -37,6 +37,11 @@
     .lm-credit { margin: 12px 0 0; font-size: 12px; text-align: right; }
     .lm-credit a { color: #64748B; }
     .lm [hidden] { display: none !important; }
+    /* The map's colour key; vendor websites have their own (.vs-legend). */
+    .lm-key { padding: 8px 12px; background: #fff; border-radius: 10px; box-shadow: 0 2px 8px rgba(15, 23, 42, .25); font: 600 13px/1.3 'Montserrat', sans-serif; color: #0F172A; }
+    .lm-key span { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+    .lm-key i { width: 12px; height: 12px; border-radius: 50%; }
+    .lm-key svg { width: 12px; height: 16px; }
 </style>
 <section class="lm" id="landmarkResults" aria-label="Landmarks of this search">
     @if ($lmOne)
@@ -95,7 +100,7 @@
         const root = document.getElementById('landmarkResults');
         const places = @json($lmPins);
         const meters = {{ (int) $landmarks['meters'] }}, one = {{ $lmOne ? 'true' : 'false' }};
-        let map = null, circle = null;
+        let map = null, circle = null, key = null;
 
         const item = i => root.querySelector('[data-lm="' + i + '"]');
 
@@ -106,11 +111,21 @@
             li.querySelector('.lm-media').hidden = !open;
         }
 
+        // One line of the map's colour key.
+        function explain(icon, text) {
+            const line = document.createElement('span');
+            line.innerHTML = icon;
+            line.append(text);
+            key.append(line);
+        }
         // The landmark's distance circle; with `go` the map moves there too.
         function mark(i, go) {
             if (!map) return;
             const at = [places[i].lat, places[i].lng];
-            if (!circle) circle = L.circle(at, { radius: meters, color: '#7C3AED', weight: 2, dashArray: '6 5', fillOpacity: .07, interactive: false }).addTo(map);
+            if (!circle) {
+                circle = L.circle(at, { radius: meters, color: '#7C3AED', weight: 2, dashArray: '6 5', fillOpacity: .07, interactive: false }).addTo(map);
+                explain('<i style="border:1.5px dashed #7C3AED"></i>', @json('Within ' . $landmarks['distance']));
+            }
             circle.setLatLng(at);
             if (go) map.fitBounds(circle.getBounds(), { padding: [20, 20] });
         }
@@ -133,6 +148,17 @@
             /** Put every landmark on the page's map: small purple dots, below the hoarding pins. */
             attach: function (m) {
                 map = m;
+                if (!places.length) return;
+                key = map.getContainer().parentElement.querySelector('.vs-legend');
+                if (!key) {
+                    key = document.createElement('div');
+                    key.className = 'lm-key';
+                    const box = L.control({ position: 'topright' });
+                    box.onAdd = () => key;
+                    box.addTo(map);
+                    explain('<svg viewBox="0 0 32 44" aria-hidden="true"><path d="M16 0C7.16 0 0 7.16 0 16c0 11.5 16 28 16 28s16-16.5 16-28C32 7.16 24.84 0 16 0z" fill="#F97316"/><circle cx="16" cy="16" r="6" fill="#fff"/></svg>', 'Hoarding');
+                }
+                explain('<i style="background:#7C3AED"></i>', 'Landmark');
                 places.forEach(function (p, i) {
                     L.circleMarker([p.lat, p.lng], { radius: 7, color: '#fff', weight: 2, fillColor: '#7C3AED', fillOpacity: 1 })
                         .bindTooltip(p.name.replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'))

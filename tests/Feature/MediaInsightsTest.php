@@ -660,6 +660,51 @@ class MediaInsightsTest extends TestCase
         $this->artisan('insights:district-places', ['--dry-run' => true])->expectsOutputToContain('2 district(s) due')->assertExitCode(0);
     }
 
+    public function test_a_renamed_district_uses_the_entry_that_has_its_places(): void
+    {
+        $this->nearbyTowns();
+        $this->districtsOfTheTowns();
+        DB::table('districts')->where('id', 60)->update(['district_name' => 'Osmanabad (Dharashiv)']);
+        $area = fn(string $id) => ['result_type' => 'county', 'state' => 'Maharashtra', 'place_id' => $id, 'lat' => 18.2, 'lon' => 76.1];
+        $empty = false;
+        Http::fake(function (HttpRequest $r) use ($area, &$empty) {
+            if (str_contains($r->url(), '/v1/geocode/search')) {
+                return Http::response(['results' => str_starts_with($r['text'], 'Osmanabad') ? [$area('old')] : [$area('old'), $area('new')]]);
+            }
+            $n = $empty ? 0 : ($r['filter'] === 'place:new' ? 30 : 1);
+
+            return Http::response(['features' => $r['categories'] !== 'education.school' ? [] : array_map(fn($i) => ['properties' => [
+                'name' => "School $i", 'place_id' => $r['filter'] . $i, 'categories' => ['education.school'], 'city' => 'Tuljapur', 'lat' => 18 + $i / 100, 'lon' => 76]], array_slice(range(1, 30), 0, min($n, $r['limit'])))]);
+        });
+
+        $this->artisan('insights:district-places', ['--district' => 'dharashiv'])->expectsOutputToContain('Osmanabad (Dharashiv): 30 landmarks')->assertExitCode(0);
+        $this->assertCount(30, PlaceResult::where('location_key', 'district:60')->first()->places);
+
+        // An empty answer is not saved over the list.
+        $empty = true;
+        $this->artisan('insights:district-places', ['--district' => '60'])->expectsOutputToContain('no landmarks for Osmanabad')->assertExitCode(0);
+        $this->assertCount(30, PlaceResult::where('location_key', 'district:60')->first()->places);
+    }
+
+    public function test_only_the_chosen_districts_are_fetched(): void
+    {
+        $this->nearbyTowns();
+        $this->districtsOfTheTowns();
+        DB::table('districts')->where('id', 60)->update(['district_name' => 'Osmanabad (Dharashiv)']);
+        $due = fn(string $text, array $options = []) => $this->artisan('insights:district-places', ['--dry-run' => true] + $options)->expectsOutputToContain($text)->assertExitCode(0);
+
+        $due('2 district(s) due');
+        $due('1 district(s) due: Nashik', ['--district' => 'nashik']);
+        $due('2 district(s) due', ['--district' => 'Nashik, Osmanabad']);
+        $due('1 district(s) due: Osmanabad (Dharashiv)', ['--district' => '60']);
+        $due('matches "Goa". There are: ', ['--district' => 'Goa']);
+
+        // The nightly run follows the setting.
+        config(['services.geoapify.districts' => 'Osmanabad']);
+        $due('1 district(s) due: Osmanabad (Dharashiv)');
+        $due('1 district(s) due: Nashik', ['--district' => 'Nashik']);
+    }
+
     public function test_a_district_waits_when_the_daily_credits_do_not_cover_it(): void
     {
         $this->nearbyTowns();

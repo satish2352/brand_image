@@ -160,19 +160,40 @@ class GeoapifyPlacesService implements PlacesProvider
             return $res['ok'] ? $rows : null;
         };
 
-        // "Osmanabad (Dharashiv)", "Aurangabad / Chhatrapati Sambhajinagar": the first name is enough.
-        $name = trim(preg_split('#[/(]#', $district)[0]);
-        $found = $ask('/v1/geocode/search', [
-            'text' => "{$name} District, {$state}, India", 'filter' => 'countrycode:in', 'format' => 'json', 'limit' => 3,
-        ], 'results');
-        if ($found === null) {
-            return $out;
+        $known = [];
+        foreach (self::districtNames($district) as $name) {
+            $found = $ask('/v1/geocode/search', [
+                'text' => "{$name} District, {$state}, India", 'filter' => 'countrycode:in', 'format' => 'json', 'limit' => 3,
+            ], 'results');
+            if ($found === null) {
+                return $out;
+            }
+            foreach ($found as $r) {
+                if (!empty($r['place_id']) && in_array($r['result_type'] ?? '', ['county', 'state_district'], true)
+                    && strcasecmp((string) ($r['state'] ?? ''), $state) === 0) {
+                    $known[$r['place_id']] ??= $r;
+                }
+            }
         }
-        $area = collect($found)->first(fn ($r) => !empty($r['place_id'])
-            && in_array($r['result_type'] ?? '', ['county', 'state_district'], true)
-            && strcasecmp((string) ($r['state'] ?? ''), $state) === 0);
-        if (!$area) {
-            return array_merge($out, ['ok' => false, 'error' => "Geoapify does not know a district called {$name} in {$state}."]);
+        if (!$known) {
+            return array_merge($out, ['ok' => false, 'error' => "Geoapify does not know a district called {$district} in {$state}."]);
+        }
+
+        // A renamed district is there twice, and the old entry has next to no places
+        // ("Osmanabad" beside "Dharashiv District"): take the first that has them.
+        $area = reset($known);
+        $most = -1;
+        foreach (count($known) > 1 ? $known : [] as $r) {
+            $rows = $ask('/v2/places', ['categories' => 'education.school', 'filter' => 'place:' . $r['place_id'], 'limit' => 20], 'features');
+            if ($rows === null) {
+                return $out;
+            }
+            if (count($rows) > $most) {
+                [$area, $most] = [$r, count($rows)];
+            }
+            if ($most >= 20) {
+                break;
+            }
         }
         $out['lat'] = (float) ($area['lat'] ?? 0);
         $out['lng'] = (float) ($area['lon'] ?? 0);
@@ -223,8 +244,17 @@ class GeoapifyPlacesService implements PlacesProvider
             }
         }
         $out['places'] = $this->mapDistrict($features);
+        if (!$out['places']) { // no district is empty: do not keep this answer for months
+            return array_merge($out, ['ok' => false, 'error' => "Geoapify returned no landmarks for {$district}."]);
+        }
 
         return $out;
+    }
+
+    /** Every name in a district's name: "Osmanabad (Dharashiv)", "Aurangabad / Chhatrapati Sambhajinagar". */
+    public static function districtNames(string $district): array
+    {
+        return array_values(array_filter(array_map(fn ($n) => trim($n, ' )'), preg_split('#[/(]#', $district))));
     }
 
     /**
