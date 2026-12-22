@@ -89,8 +89,8 @@ class TomTomPlacesService implements PlacesProvider
     public function budget(): array
     {
         return [
-            'period'   => 'day',
-            'limit'    => max(0, (int) config('services.tomtom.daily_request_limit', 2000)),
+            'period'   => 'month',   // TomTom's free Search plan is per month
+            'limit'    => max(0, (int) config('services.tomtom.monthly_request_limit', 2400)),
             'max_cost' => 1,
         ];
     }

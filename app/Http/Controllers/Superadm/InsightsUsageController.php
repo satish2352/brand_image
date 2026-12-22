@@ -57,17 +57,19 @@ class InsightsUsageController extends Controller
 
         $active = $this->insights->provider()->name();
         $placesDue = $this->insights->dueCount();
+        $trafficShare = $this->traffic->share();
         $cards = [
             $card('geoapify', $this->insights->quota($geoapify), $active === 'geoapify' ? $placesDue : 0),
             $card('tomtom', $this->insights->quota($tomTom), $active === 'tomtom' ? $placesDue : 0),
             $card('tomtom_traffic', [
-                'used'       => $this->traffic->usedToday(),
-                'limit'      => $this->traffic->dailyLimit(),
-                'remaining'  => $this->traffic->remainingToday(),
+                'used'       => $trafficShare['used'],
+                'limit'      => $trafficShare['limit'],
+                'remaining'  => $trafficShare['remaining'],
+                'today'      => $trafficShare['today'],
                 'configured' => $this->traffic->isConfigured(),
                 'enabled'    => ApiControl::enabled('tomtom_traffic'),
                 'paused'     => false,
-                'period'     => 'day',
+                'period'     => 'month',
                 'max_cost'   => 1,
             ], $this->traffic->dueCount()),
         ];
@@ -111,7 +113,6 @@ class InsightsUsageController extends Controller
             'districts' => $districts->overview(),
             'districtsOnly' => trim($settings['districts']) !== '',
             'cards'    => $cards,
-            'shared'   => ApiControl::tomTomShared(),
             'active'   => $active,
             'chart'    => $chart,
             'logs'     => $logs,
@@ -147,9 +148,8 @@ class InsightsUsageController extends Controller
         $data = $request->validate([
             'places_provider'            => 'required|in:geoapify,tomtom',
             'geoapify_daily_limit'       => "required|integer|min:0|max:$max",
-            'tomtom_daily_limit'         => "required|integer|min:0|max:$max",
-            'tomtom_traffic_daily_limit' => "required|integer|min:0|max:$max",
-            'tomtom_plan_daily_limit'    => "required|integer|min:0|max:$max",
+            'tomtom_monthly_limit'       => "required|integer|min:0|max:$max",
+            'tomtom_traffic_monthly_limit' => "required|integer|min:0|max:$max",
             'places_cache_days'          => 'required|integer|min:1|max:365',
             'traffic_refresh_days'       => 'required|integer|min:1|max:365',
             'run_places_every'           => 'nullable|in:' . implode(',', array_keys(ApiControl::RUN_EVERY)),
@@ -161,8 +161,8 @@ class InsightsUsageController extends Controller
             'traffic_per_day'            => 'nullable|integer|min:0|max:2500',
         ], [], [
             'places_per_day' => 'places hoardings per day', 'traffic_per_day' => 'traffic hoardings per day',
-            'geoapify_daily_limit' => 'Geoapify daily limit', 'tomtom_daily_limit' => 'TomTom Places daily limit',
-            'tomtom_traffic_daily_limit' => 'TomTom Traffic daily limit', 'tomtom_plan_daily_limit' => 'TomTom plan per day',
+            'geoapify_daily_limit' => 'Geoapify daily limit', 'tomtom_monthly_limit' => 'TomTom Places monthly limit',
+            'tomtom_traffic_monthly_limit' => 'TomTom Traffic monthly limit',
             'places_cache_days' => 'reuse places for', 'traffic_refresh_days' => 'refresh traffic every',
         ]);
         foreach (['places', 'traffic'] as $k) {
@@ -277,7 +277,7 @@ class InsightsUsageController extends Controller
 
         $ids = $this->traffic->dueQuery()->orderByDesc('m.id')->limit(min($n, $this->traffic->remainingToday()))->pluck('m.id');
         if ($ids->isEmpty()) {
-            return back()->with('success', $this->traffic->remainingToday() <= 0 ? 'Today\'s limit is reached; nothing was sent.' : 'No hoarding is due for traffic.');
+            return back()->with('success', $this->traffic->remainingToday() <= 0 ? 'Today\'s share of the monthly limit is used; nothing was sent.' : 'No hoarding is due for traffic.');
         }
         $tally = [];
         foreach ($ids as $i => $id) {

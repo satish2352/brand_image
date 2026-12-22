@@ -75,9 +75,11 @@ class MediaInsightsService
         $budget = $p->budget();
         $used = $this->usedThisPeriod($p);
         $remaining = max(0, $budget['limit'] - $used);
-        // TomTom Places shares its plan with TomTom Traffic.
-        if ($p->name() === 'tomtom') {
-            $remaining = min($remaining, ApiControl::tomTomShared()['remaining']);
+        $today = null;
+        // A monthly plan is spread over the month: today gets its share.
+        if ($budget['period'] === 'month') {
+            $share = ApiControl::monthShare($p->name(), $budget['limit']);
+            [$remaining, $today] = [$share['remaining'], $share['today']];
         }
 
         return [
@@ -86,6 +88,7 @@ class MediaInsightsService
             'used'       => $used,
             'limit'      => $budget['limit'],
             'remaining'  => $remaining,
+            'today'      => $today,   // monthly plans: today's share
             'enabled'    => ApiControl::enabled($p->name()),
             'max_cost'   => $budget['max_cost'],
             'configured' => $p->isConfigured(),
@@ -252,10 +255,10 @@ class MediaInsightsService
         }
 
         if ($quota['remaining'] < $quota['max_cost']) {
-            $period = $quota['period'] === 'day' ? 'daily' : 'monthly';
+            $limit = $quota['period'] === 'day' ? "daily limit of {$quota['limit']}" : "share of its monthly limit of {$quota['limit']}";
 
             return $this->blocked($provider, $media, $key, $adminId, $source, $stale,
-                "The {$period} " . ucfirst($provider->name()) . " limit of {$quota['limit']} credits has been reached. Showing saved data.");
+                'Today\'s ' . ucfirst($provider->name()) . " {$limit} has been reached. Showing saved data.");
         }
 
         if ($provider->remoteQuotaExhausted()) {

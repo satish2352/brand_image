@@ -105,7 +105,9 @@
             $placesPer   = \App\Support\ApiControl::perDay('places') ?? \App\Support\ApiControl::autoPerDay('places');
             $trafficPer  = \App\Support\ApiControl::perDay('traffic') ?? \App\Support\ApiControl::autoPerDay('traffic');
             $placesCost  = $settings['places_provider'] === 'geoapify' ? max(1, (int) ceil($settings['geoapify_places'] / 20)) : 1;
-            $placesLimit = $settings['places_provider'] === 'geoapify' ? $settings['geoapify_daily_limit'] : $settings['tomtom_daily_limit'];
+            // A day's room: Geoapify's daily limit, or TomTom's monthly one spread over a 31-day month.
+            $monthDays   = \App\Support\ApiControl::MONTH_DAYS;
+            $placesLimit = $settings['places_provider'] === 'geoapify' ? $settings['geoapify_daily_limit'] : intdiv($settings['tomtom_monthly_limit'], $monthDays);
             $lastHourly = \App\Models\ApiUsageLog::whereIn('source', ['scheduler', 'job'])->max('requested_at');
             $lastHourly = $lastHourly ? \Carbon\Carbon::parse($lastHourly) : null;
             $hourlyWanted = $settings['places_auto'] || $settings['traffic_auto'];
@@ -127,11 +129,11 @@
                 elseif (!$c['enabled']) { $issues[] = e($c['name']) . ' is switched off.'; }
                 elseif ($pctOf($c) >= 90) { $issues[] = e($c['name']) . ': ' . $pctOf($c) . '% of today\'s limit is used.'; }
             }
-            if ($trafficPer > $settings['tomtom_traffic_daily_limit']) {
-                $issues[] = 'Traffic needs <b>' . number_format($trafficPer) . '</b> hoardings a day, but the TomTom Traffic daily limit is ' . number_format($settings['tomtom_traffic_daily_limit']) . '. Raise the limit or the traffic days in <b>Controls → Limits &amp; advanced settings</b>.';
+            if ($trafficPer * $monthDays > $settings['tomtom_traffic_monthly_limit']) {
+                $issues[] = 'Traffic needs about <b>' . number_format($trafficPer * $monthDays) . '</b> requests a month (' . number_format($trafficPer) . ' hoardings a day), but the TomTom Traffic monthly limit is ' . number_format($settings['tomtom_traffic_monthly_limit']) . '. Raise the limit or the traffic days in <b>Controls → Limits &amp; advanced settings</b>.';
             }
             if ($placesPer * $placesCost > $placesLimit) {
-                $issues[] = 'Places need <b>' . number_format($placesPer * $placesCost) . '</b> ' . ($placesCost > 1 || $settings['places_provider'] === 'geoapify' ? 'credits' : 'requests') . ' a day, but the daily limit is ' . number_format($placesLimit) . '. Raise the limit or the places days, or ask for fewer places per hoarding.';
+                $issues[] = 'Places need <b>' . number_format($placesPer * $placesCost) . '</b> ' . ($placesCost > 1 || $settings['places_provider'] === 'geoapify' ? 'credits' : 'requests') . ' a day, but the limit allows ' . number_format($placesLimit) . ' a day.' . ($settings['places_provider'] === 'tomtom' ? ' TomTom gives 2,500 place requests a month; Geoapify gives 3,000 credits a day.' : '') . ' Raise the limit or the places days, or ask for fewer places per hoarding.';
             }
         @endphp
         <div class="am-card">
@@ -146,13 +148,13 @@
                 <div class="am-glance">
                     <div class="am-tile">
                         <h6><i class="mdi mdi-map-marker-radius" style="color:{{ $svcColour[$active] }}"></i> Nearby places</h6>
-                        <p><b>{{ number_format($pc['used']) }}</b> of {{ number_format($pc['limit']) }} {{ $active === 'geoapify' ? 'credits' : 'requests' }} used today ({{ $pc['name'] }}).</p>
+                        <p><b>{{ number_format($pc['used']) }}</b> of {{ number_format($pc['limit']) }} {{ $active === 'geoapify' ? 'credits' : 'requests' }} used {{ $pc['period'] === 'month' ? 'this month' : 'today' }} ({{ $pc['name'] }}).@if ($pc['period'] === 'month') Today's share: {{ number_format($pc['today'] ?? 0) }}, {{ number_format($pc['remaining']) }} left.@endif</p>
                         <div class="am-bar"><i style="width:{{ $pctOf($pc) }}%;background:{{ $pctOf($pc) >= 90 ? '#DC2626' : $svcColour[$active] }}"></i></div>
                         <p class="am-muted"><b style="color:#111827">{{ number_format($coverage['places']) }}</b> of {{ number_format($coverage['media']) }} hoardings have places. Each is refreshed every <b style="color:#111827">{{ $placesDays }} {{ \Illuminate\Support\Str::plural('day', $placesDays) }}</b>.</p>
                     </div>
                     <div class="am-tile">
                         <h6><i class="mdi mdi-car" style="color:{{ $svcColour['tomtom_traffic'] }}"></i> Traffic</h6>
-                        <p><b>{{ number_format($tc['used']) }}</b> of {{ number_format($tc['limit']) }} requests used today (TomTom).</p>
+                        <p><b>{{ number_format($tc['used']) }}</b> of {{ number_format($tc['limit']) }} requests used this month (TomTom). Today's share: {{ number_format($tc['today']) }}, {{ number_format($tc['remaining']) }} left.</p>
                         <div class="am-bar"><i style="width:{{ $pctOf($tc) }}%;background:{{ $pctOf($tc) >= 90 ? '#DC2626' : $svcColour['tomtom_traffic'] }}"></i></div>
                         <p class="am-muted"><b style="color:#111827">{{ number_format($coverage['traffic']) }}</b> of {{ number_format($coverage['media']) }} hoardings have traffic. Each is refreshed every <b style="color:#111827">{{ $trafficDays }} {{ \Illuminate\Support\Str::plural('day', $trafficDays) }}</b>.</p>
                     </div>
@@ -213,16 +215,17 @@
                         </div>
                         @php $free = \App\Support\ApiControl::FREE_LIMITS[$c['key']]; @endphp
                         <div style="background:#F0FDFA;border:1px solid #CCFBF1;border-radius:8px;padding:6px 10px;font-size:13px;color:#0F766E">
-                            <b>Free plan:</b> {{ number_format($free['limit']) }} {{ $free['unit'] }} / day
+                            <b>Free plan:</b> {{ number_format($free['limit']) }} {{ $free['unit'] }} a {{ $free['period'] }}
                             <div class="am-muted" style="font-size:11px">{{ ucfirst($free['note']) }}</div>
                         </div>
                         @if ($c['limit'] > $free['limit'])
                             <div style="font-size:12px;color:#B45309">Your limit ({{ number_format($c['limit']) }}) is above the free plan. Requests past {{ number_format($free['limit']) }} may be billed or refused.</div>
                         @endif
-                        <div class="am-big">{{ number_format($c['used']) }} <small>/ {{ number_format($c['limit']) }} {{ $c['key'] === 'geoapify' ? 'credits' : 'requests' }} today</small></div>
-                        <div class="am-bar" role="img" aria-label="{{ $pct }}% of today's limit used"><i style="width:{{ $pct }}%;background:{{ $barColour }}"></i></div>
+                        @php $amWhen = $c['period'] === 'month' ? 'this month' : 'today'; @endphp
+                        <div class="am-big">{{ number_format($c['used']) }} <small>/ {{ number_format($c['limit']) }} {{ $c['key'] === 'geoapify' ? 'credits' : 'requests' }} {{ $amWhen }}</small></div>
+                        <div class="am-bar" role="img" aria-label="{{ $pct }}% of the limit used {{ $amWhen }}"><i style="width:{{ $pct }}%;background:{{ $barColour }}"></i></div>
                         <div class="d-flex justify-content-between am-muted" style="font-size:12px">
-                            <span>Remaining <b style="color:#111827">{{ number_format($c['remaining']) }}</b></span>
+                            <span>{{ $c['period'] === 'month' ? 'Left today' : 'Remaining' }} <b style="color:#111827">{{ number_format($c['remaining']) }}</b>@if ($c['period'] === 'month') <span title="What is left of the month ÷ the days left">of today's {{ number_format($c['today'] ?? 0) }}</span>@endif</span>
                             <span>Due {{ $isPlaces && $active !== $c['key'] ? '—' : number_format($c['due']) }}</span>
                         </div>
                         <div class="am-stats">
@@ -244,24 +247,6 @@
             @endforeach
         </div>
 
-        {{-- TomTom Places and Traffic share one plan --}}
-        @php $sp = $shared['limit'] ? min(100, round($shared['used'] / $shared['limit'] * 100)) : 100; @endphp
-        <div class="am-card">
-            <div class="am-body d-flex flex-wrap align-items-center" style="gap:18px">
-                <div style="flex:1 1 260px">
-                    <strong style="color:#111827">TomTom plan today</strong>
-                    <div class="am-muted">Places and Traffic use the same key, so together they stay under the plan.</div>
-                    <div style="font-size:12px;color:#0F766E;margin-top:4px"><b>Free plan:</b> {{ number_format(\App\Support\ApiControl::FREE_LIMITS['tomtom']['limit']) }} requests / day, Places and Traffic together</div>
-                </div>
-                <div style="flex:2 1 360px">
-                    <div class="d-flex justify-content-between am-muted mb-1" style="font-size:12px">
-                        <span><b style="color:#111827">{{ number_format($shared['used']) }}</b> of {{ number_format($shared['limit']) }} requests</span>
-                        <span>{{ number_format($shared['remaining']) }} left</span>
-                    </div>
-                    <div class="am-bar"><i style="width:{{ $sp }}%;background:{{ $sp >= 90 ? '#DC2626' : '#00929c' }}"></i></div>
-                </div>
-            </div>
-        </div>
             </div>
         </details>
 
@@ -296,7 +281,7 @@
                         <div class="row" style="row-gap:12px">
                             <div class="col-sm-4"><div class="am-plbox"><span>Hoardings per day</span><b id="plPer">{{ number_format($pn['per_day']) }}</b><small>each one once in <span id="plDd">{{ $settings['traffic_refresh_days'] }}</span> days</small></div></div>
                             <div class="col-sm-4"><div class="am-plbox" id="plGeoBox"><span>Geoapify per day</span><b id="plGeo">{{ number_format($pn['geoapify_credits']) }}</b><small>credits of {{ number_format($plan['free']['geoapify']['limit']) }} free</small></div></div>
-                            <div class="col-sm-4"><div class="am-plbox" id="plTtBox"><span>TomTom per day</span><b id="plTt">{{ number_format($pn['tomtom_requests']) }}</b><small>requests of {{ number_format($plan['free']['tomtom']['limit']) }} free</small></div></div>
+                            <div class="col-sm-4"><div class="am-plbox" id="plTtBox"><span>TomTom Traffic per month</span><b id="plTt">{{ number_format($pn['tomtom_requests']) }}</b><small>requests of {{ number_format($plan['free']['tomtom_traffic']['limit']) }} free</small></div></div>
                         </div>
                         <div id="plVerdict" class="mt-3" style="border-radius:10px;padding:12px 14px;font-size:14px"></div>
                         <div class="am-muted mt-2" style="font-size:12px">
@@ -359,8 +344,8 @@
                             </div>
                             <div class="col-md-6">
                                 <div class="am-muted" style="font-size:13px">Places come from <b style="color:#111827">{{ $settings['places_provider'] === 'geoapify' ? 'Geoapify' : 'TomTom' }}</b>
-                                    ({{ $settings['geoapify_places'] }} places per hoarding). Daily limits: places {{ number_format($settings[$settings['places_provider'] === 'geoapify' ? 'geoapify_daily_limit' : 'tomtom_daily_limit']) }},
-                                    traffic {{ number_format($settings['tomtom_traffic_daily_limit']) }}.
+                                    ({{ $settings['geoapify_places'] }} places per hoarding). Limits: places {{ $settings['places_provider'] === 'geoapify' ? number_format($settings['geoapify_daily_limit']) . ' credits a day' : number_format($settings['tomtom_monthly_limit']) . ' requests a month' }},
+                                    traffic {{ number_format($settings['tomtom_traffic_monthly_limit']) }} requests a month.
                                     Hoardings per day: places {{ number_format(\App\Support\ApiControl::perDay('places') ?? 0) }}, traffic {{ number_format(\App\Support\ApiControl::perDay('traffic') ?? 0) }}.</div>
                                 <div class="am-perday" style="margin:12px 0 4px;padding:12px;border:1px solid #FED7AA;background:#FFF7ED;border-radius:10px">
                                     @php $amActive = \App\Support\ApiControl::activeHoardings(); @endphp
@@ -396,14 +381,14 @@
                                 <select id="gp" name="geoapify_places" class="form-control mb-3">
                                     @foreach ($plan['choices'] as $c)<option value="{{ $c }}" @selected($settings['geoapify_places'] === $c)>{{ $c }} places · up to {{ (int) ceil($c / 20) }} credit{{ $c > 20 ? 's' : '' }}</option>@endforeach
                                 </select>
-                                <span class="am-label">Daily limits</span>
+                                <span class="am-label">Limits</span>
+                                <div class="am-muted" style="font-size:12px;margin-bottom:6px">TomTom's limits are per month; each day may use what is left of the month ÷ the days left.</div>
                                 @foreach ([
-                                    ['geoapify_daily_limit', 'Geoapify (credits)', 'Free plan: 3,000'],
-                                    ['tomtom_daily_limit', 'TomTom Places', 'Free plan: 2,500 (shared)'],
-                                    ['tomtom_traffic_daily_limit', 'TomTom Traffic', 'Free plan: 2,500 (shared)'],
-                                    ['tomtom_plan_daily_limit', 'TomTom plan, both together', 'Free plan: 2,500'],
+                                    ['geoapify_daily_limit', 'Geoapify, credits a day', 'Free plan: 3,000 a day'],
+                                    ['tomtom_monthly_limit', 'TomTom Places, requests a month', 'Free plan: 2,500 a month'],
+                                    ['tomtom_traffic_monthly_limit', 'TomTom Traffic, requests a month', 'Free plan: 20,000 a month'],
                                 ] as [$k, $t, $help])
-                                    @if ($k === 'tomtom_daily_limit' && $settings['places_provider'] === 'geoapify')
+                                    @if ($k === 'tomtom_monthly_limit' && $settings['places_provider'] === 'geoapify')
                                         {{-- Not used while places come from Geoapify; kept as is. --}}
                                         <input type="hidden" name="{{ $k }}" value="{{ old($k, $settings[$k]) }}">
                                         @continue
@@ -577,18 +562,20 @@
 
     <script>
         (function () {
-            const GEO = {{ $plan['free']['geoapify']['limit'] }}, TT = {{ $plan['free']['tomtom']['limit'] }};
+            // Geoapify per day; TomTom per month (31 days): Traffic 20,000, Search 2,500 when places come from TomTom.
+            const GEO = {{ $plan['free']['geoapify']['limit'] }}, TTF = {{ $plan['free']['tomtom_traffic']['limit'] }}, TTS = {{ $plan['free']['tomtom']['limit'] }}, MD = {{ \App\Support\ApiControl::MONTH_DAYS }};
             const $ = id => document.getElementById(id), fmt = n => n.toLocaleString('en-IN');
             function calc() {
                 const n = Math.max(1, +$('plN').value || 1), d = Math.max(1, +$('plD').value || 1), cost = Math.ceil(+$('plP').value / 20), from = $('plF').value;
-                const per = Math.ceil(n / d), geo = from === 'geoapify' ? per * cost : 0, tt = per * (from === 'tomtom' ? 2 : 1);
-                const maxPer = Math.min(from === 'geoapify' ? Math.floor(GEO / cost) : Infinity, from === 'tomtom' ? Math.floor(TT / 2) : TT);
-                const minDays = Math.max(1, Math.ceil(n / maxPer)), geoOk = geo <= GEO, ttOk = tt <= TT;
+                const per = Math.ceil(n / d), geo = from === 'geoapify' ? per * cost : 0, tt = per * MD, ts = from === 'tomtom' ? per * MD : 0;
+                const maxPer = Math.min(from === 'geoapify' ? Math.floor(GEO / cost) : Infinity, Math.floor(TTF / MD), from === 'tomtom' ? Math.floor(TTS / MD) : Infinity);
+                const minDays = Math.max(1, Math.ceil(n / maxPer)), geoOk = geo <= GEO, ttOk = tt <= TTF && ts <= TTS;
                 $('plPer').textContent = fmt(per); $('plDd').textContent = d; $('plGeo').textContent = fmt(geo); $('plTt').textContent = fmt(tt);
                 $('plGeoBox').classList.toggle('bad', !geoOk); $('plTtBox').classList.toggle('bad', !ttOk);
                 const v = $('plVerdict');
-                const head = Math.min(from === 'geoapify' ? GEO - geo : Infinity, TT - tt);
-                if (geoOk && ttOk && head >= Math.min(from === 'geoapify' ? GEO : Infinity, TT) * 0.1) {
+                // Room left per day: Geoapify credits, or TomTom requests per day of the month.
+                const head = Math.min(from === 'geoapify' ? GEO - geo : Infinity, Math.floor((TTF - tt) / MD), from === 'tomtom' ? Math.floor((TTS - ts) / MD) : Infinity);
+                if (geoOk && ttOk && head >= Math.min(from === 'geoapify' ? GEO : Infinity, TTF / MD) * 0.1) {
                     v.style.cssText += ';background:#ECFDF5;color:#065F46';
                     v.innerHTML = '<b>Fits the free plans.</b> ' + fmt(n) + ' hoardings, each refreshed every ' + d + ' days. Room left per day: about ' + fmt(head) + '.';
                 } else if (geoOk && ttOk) {
@@ -602,7 +589,7 @@
                         const fitCost = Math.floor(GEO / per);
                         if (fitCost >= 1) tips.push('ask for <b>' + (fitCost * 20) + ' places</b> per hoarding');
                     }
-                    if (from === 'tomtom' && !ttOk) tips.push('take places from <b>Geoapify</b> (TomTom then only serves traffic)');
+                    if (from === 'tomtom' && ts > TTS) tips.push('take places from <b>Geoapify</b> (TomTom gives only ' + fmt(TTS) + ' place requests a month)');
                     v.style.cssText += ';background:#FEF2F2;color:#991B1B';
                     v.innerHTML = '<b>Over the free plan.</b> To stay free: ' + tips.join(', or ') + '.';
                 }

@@ -16,8 +16,8 @@ use Throwable;
  * the saved values into config, so the existing services keep reading config.
  *
  * Services: geoapify (Geoapify Places), tomtom (TomTom Places), tomtom_traffic
- * (TomTom Traffic Flow). TomTom Places and Traffic share one key and one plan,
- * so besides each one's own daily limit there is a shared daily plan limit.
+ * (TomTom Traffic Flow). Geoapify's free plan is per day; TomTom's are per month and
+ * separate for Places (Search API) and Traffic, so each is spread over the month (monthShare).
  */
 class ApiControl
 {
@@ -31,16 +31,20 @@ class ApiControl
 
     /**
      * Free plan per day, for display. Geoapify counts credits (1 credit per 20
-     * places); TomTom counts requests, and Places + Traffic share the 2,500.
+     * places) per day; TomTom counts requests per calendar month, each API on its own
+     * (docs.tomtom.com/pricing, December 2026).
      */
     public const FREE_LIMITS = [
-        'geoapify'       => ['limit' => 3000, 'unit' => 'credits', 'note' => '1 credit = up to 20 places'],
-        'tomtom'         => ['limit' => 2500, 'unit' => 'requests', 'note' => 'shared with TomTom Traffic'],
-        'tomtom_traffic' => ['limit' => 2500, 'unit' => 'requests', 'note' => 'shared with TomTom Places'],
+        'geoapify'       => ['limit' => 3000, 'unit' => 'credits', 'period' => 'day', 'note' => '1 credit = up to 20 places'],
+        'tomtom'         => ['limit' => 2500, 'unit' => 'requests', 'period' => 'month', 'note' => 'TomTom Search API'],
+        'tomtom_traffic' => ['limit' => 20000, 'unit' => 'requests', 'period' => 'month', 'note' => 'TomTom Traffic Flow API'],
     ];
 
     /** Every hoarding is refreshed once in this many days unless the page says otherwise. */
     public const REFRESH_DAYS = 8;
+
+    /** Days in the longest month: the planner checks TomTom's monthly plans against it. */
+    public const MONTH_DAYS = 31;
 
     /**
      * How often the automatic runs start (Super Admin → API Request Manager). [label, hours between runs];
@@ -69,9 +73,9 @@ class ApiControl
             'tomtom_enabled'       => Setting::getBool('api_tomtom_enabled', true),
             'tomtom_traffic_enabled' => Setting::getBool('api_tomtom_traffic_enabled', true),
             'geoapify_daily_limit' => self::int('api_geoapify_daily_limit', (int) config('services.geoapify.daily_credit_limit', 2500)),
-            'tomtom_daily_limit'   => self::int('api_tomtom_daily_limit', (int) config('services.tomtom.daily_request_limit', 2000)),
-            'tomtom_traffic_daily_limit' => self::int('api_tomtom_traffic_daily_limit', (int) config('services.tomtom.traffic_daily_limit', 2000)),
-            'tomtom_plan_daily_limit' => self::int('api_tomtom_plan_daily_limit', (int) config('services.tomtom.plan_daily_limit', 2500)),
+            // TomTom per calendar month (new keys: the old per-day values are not read as monthly ones).
+            'tomtom_monthly_limit' => self::int('api_tomtom_monthly_limit', (int) config('services.tomtom.monthly_request_limit', 2400)),
+            'tomtom_traffic_monthly_limit' => self::int('api_tomtom_traffic_monthly_limit', (int) config('services.tomtom.traffic_monthly_limit', 19000)),
             'places_auto'          => Setting::getBool('api_places_auto', true),
             'traffic_auto'         => Setting::getBool('api_traffic_auto', true),
             // The website never calls the providers: pages show stored data only.
@@ -113,11 +117,10 @@ class ApiControl
             'services.geoapify.cache_days'        => $s['places_cache_days'],
             'services.geoapify.limit'             => $s['geoapify_places'],
             'services.geoapify.districts'         => $s['districts'],
-            'services.tomtom.daily_request_limit' => $s['tomtom_daily_limit'],
+            'services.tomtom.monthly_request_limit' => $s['tomtom_monthly_limit'],
             'services.tomtom.cache_days'          => $s['places_cache_days'],
-            'services.tomtom.traffic_daily_limit' => $s['tomtom_traffic_daily_limit'],
+            'services.tomtom.traffic_monthly_limit' => $s['tomtom_traffic_monthly_limit'],
             'services.tomtom.traffic_refresh_days' => $s['traffic_refresh_days'],
-            'services.tomtom.plan_daily_limit'    => $s['tomtom_plan_daily_limit'],
             'services.api_control.enabled'        => [
                 'geoapify'       => $s['geoapify_enabled'],
                 'tomtom'         => $s['tomtom_enabled'],
@@ -155,13 +158,29 @@ class ApiControl
         return (int) ApiUsageLog::where('provider', $service)->where('requested_at', '>=', now()->startOfDay())->sum('credits_consumed');
     }
 
-    /** TomTom Places + Traffic today against the shared plan. */
-    public static function tomTomShared(): array
+    /** Requests (or credits) logged this calendar month for one service. */
+    public static function usedThisMonth(string $service): int
     {
-        $limit = max(0, (int) config('services.tomtom.plan_daily_limit', 2500));
-        $used = self::usedToday('tomtom') + self::usedToday('tomtom_traffic');
+        return (int) ApiUsageLog::where('provider', $service)->where('requested_at', '>=', now()->startOfMonth())->sum('credits_consumed');
+    }
 
-        return ['limit' => $limit, 'used' => $used, 'remaining' => max(0, $limit - $used)];
+    /**
+     * A monthly limit spread over the month: today may use what is left of the month ÷ the
+     * days left (today included). The first days cannot use the month up, and what a quiet
+     * day leaves goes to the days after it.
+     *
+     * @return array{limit: int, used: int, today: int, used_today: int, remaining: int}  used = this month; remaining = what may still go out today
+     */
+    public static function monthShare(string $service, int $limit): array
+    {
+        $limit = max(0, $limit);
+        $usedToday = self::usedToday($service);
+        $used = self::usedThisMonth($service);
+        $daysLeft = max(1, now()->daysInMonth - now()->day + 1);
+        $today = (int) ceil(max(0, $limit - ($used - $usedToday)) / $daysLeft);
+
+        return ['limit' => $limit, 'used' => $used, 'today' => $today, 'used_today' => $usedToday,
+            'remaining' => max(0, min($limit - $used, $today - $usedToday))];
     }
 
     /** Active hoardings with a usable location: the ones the hourly runs keep fresh. */
@@ -296,26 +315,31 @@ class ApiControl
     }
 
     /**
-     * Planner: what N hoardings refreshed every D days need per day, against
-     * the free plans. Worst case: every Geoapify answer is full.
+     * Planner: what N hoardings refreshed every D days need, against the free plans:
+     * Geoapify credits per day; TomTom requests per month (a 31-day month, the worst case).
+     * Worst case also: every Geoapify answer is full.
      */
     public static function plan(int $hoardings, int $days, int $places, string $placesFrom): array
     {
         $perDay = (int) ceil($hoardings / max(1, $days));
         $cost = (int) ceil($places / 20);
         $geoFree = self::FREE_LIMITS['geoapify']['limit'];
-        $ttFree = self::FREE_LIMITS['tomtom']['limit'];
+        $trafficFree = self::FREE_LIMITS['tomtom_traffic']['limit'];
+        $searchFree = self::FREE_LIMITS['tomtom']['limit'];
         $credits = $placesFrom === 'geoapify' ? $perDay * $cost : 0;
-        $tomtom = $perDay * ($placesFrom === 'tomtom' ? 2 : 1);
-        // Most hoardings a day that keep both inside the free plans.
-        $maxPerDay = min($placesFrom === 'geoapify' ? intdiv($geoFree, $cost) : PHP_INT_MAX, $placesFrom === 'tomtom' ? intdiv($ttFree, 2) : $ttFree);
+        $traffic = $perDay * self::MONTH_DAYS;
+        $search = $placesFrom === 'tomtom' ? $perDay * self::MONTH_DAYS : 0;
+        // Most hoardings a day that keep everything inside the free plans.
+        $maxPerDay = min($placesFrom === 'geoapify' ? intdiv($geoFree, $cost) : PHP_INT_MAX, intdiv($trafficFree, self::MONTH_DAYS),
+            $placesFrom === 'tomtom' ? intdiv($searchFree, self::MONTH_DAYS) : PHP_INT_MAX);
 
         return [
             'per_day'          => $perDay,
             'geoapify_credits' => $credits,
-            'tomtom_requests'  => $tomtom,
+            'tomtom_requests'  => $traffic,   // TomTom Traffic, a month
+            'tomtom_places'    => $search,    // TomTom Search, a month
             'geoapify_ok'      => $credits <= $geoFree,
-            'tomtom_ok'        => $tomtom <= $ttFree,
+            'tomtom_ok'        => $traffic <= $trafficFree && $search <= $searchFree,
             'min_days'         => max(1, (int) ceil($hoardings / max(1, $maxPerDay))),
         ];
     }
