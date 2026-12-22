@@ -662,7 +662,7 @@ class VendorSiteController extends Controller
         try {
             Mail::to($vendor->email)->send(new VendorSiteOtpMail($vendor, $otp, self::OTP_MINUTES));
         } catch (\Throwable $e) {
-            Log::error('Vendor site OTP mail failed: ' . $e->getMessage());
+            \App\Support\MailFailure::report('Vendor website OTP email', $e);   // the reason goes to Super Admin, not the visitor
             return back()->with('error', 'We could not send the code right now. Please try again in a few minutes.');
         }
 
