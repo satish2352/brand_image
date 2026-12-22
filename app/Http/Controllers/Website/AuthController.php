@@ -39,11 +39,11 @@ class AuthController extends Controller
         } catch (Throwable $e) {
             Log::error('OTP email could not be sent', [
                 'email' => $email,
-                'error' => $e->getMessage(),
                 // The two settings that are wrong in practically every case.
                 'mail_from' => config('mail.from.address'),
                 'mail_mailer' => config('mail.default'),
             ]);
+            \App\Support\MailFailure::report('Website login OTP email', $e);   // the reason goes to Super Admin, not the visitor
 
             return false;
         }

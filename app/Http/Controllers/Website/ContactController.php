@@ -74,7 +74,7 @@ class ContactController extends Controller
                     ));
                 }
             } catch (\Throwable $e) {
-                Log::error('Contact enquiry mail failed: ' . $e->getMessage());
+                \App\Support\MailFailure::report('Contact enquiry email to sales', $e);
             }
 
             return back()->with('success', 'Thank you! We will contact you soon.');

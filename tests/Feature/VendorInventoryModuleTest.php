@@ -1215,6 +1215,49 @@ class VendorInventoryModuleTest extends TestCase
         $this->artisan('schedule:list')->expectsOutputToContain('App\Models\PanelNotification')->assertSuccessful();
     }
 
+    /** A mail server that refuses every email with this error, as Gmail does. */
+    private function mailServerRefuses(string $error): void
+    {
+        $manager = new \Illuminate\Mail\MailManager($this->app);
+        $manager->extend('refusing', fn () => new class ($error) extends \Symfony\Component\Mailer\Transport\AbstractTransport {
+            public function __construct(private string $error) { parent::__construct(); }
+            protected function doSend(\Symfony\Component\Mailer\SentMessage $message): void
+            {
+                throw new \Symfony\Component\Mailer\Exception\TransportException($this->error);
+            }
+            public function __toString(): string { return 'refusing://'; }
+        });
+        Mail::swap($manager);
+        config(['mail.default' => 'refusing', 'mail.mailers.refusing' => ['transport' => 'refusing']]);
+    }
+
+    public function test_super_admin_sees_why_an_email_was_not_sent(): void
+    {
+        $error = "Expected response code \"354\" but got code \"550\", with message \"550-5.4.5 Daily user sending limit exceeded. For more information on Gmail\r\n550-5.4.5 sending limits go to\".";
+        $this->mailServerRefuses($error);
+        $bell = fn () => PanelNotification::forAdmin()->where('type', 'mail_failed')->pluck('title')->all();
+        $before = $this->vendor->fresh()->password;
+
+        // Login details: the reason and what to do, on the page; the password stays.
+        $this->asAdmin()->post(route('admin.vendor.credentials', $this->vendor->id))->assertSessionHas('error',
+            'The email could not be sent, so the password was not changed. Gmail\'s daily sending limit is used up. Emails go out again within 24 hours. Send fewer test emails, or use another mail account.');
+        $this->assertSame($before, $this->vendor->fresh()->password);
+        $this->assertSame(['Emails are not being sent: Gmail\'s daily sending limit is used up'], $bell());
+        $this->assertStringContainsString('550-5.4.5 Daily user sending limit exceeded', PanelNotification::forAdmin()->where('type', 'mail_failed')->value('message'));
+
+        // A visitor's OTP: only the usual message for the visitor; the same failure again is not a new alert.
+        $this->flushSession();
+        $this->post(route('vendor-site.otp.send', $this->vendor->slug))
+            ->assertSessionHas('error', 'We could not send the code right now. Please try again in a few minutes.');
+        $this->assertCount(1, $bell());
+
+        // Another kind of failure is.
+        $error = 'Failed to authenticate on SMTP server with username "x@gmail.com". Authenticator "LOGIN" returned "535-5.7.8 Username and Password not accepted.".';
+        $this->mailServerRefuses($error);
+        $this->post(route('vendor-site.otp.send', $this->vendor->slug))->assertSessionHas('error');
+        $this->assertSame(['Emails are not being sent: Gmail\'s daily sending limit is used up', 'Emails are not being sent: The mail account refused the password'], $bell());
+    }
+
     public function test_login_details_are_copied_to_the_cc_address(): void
     {
         $send = function (?string $cc) {

@@ -452,8 +452,8 @@ class VendorPortalController extends Controller
         try {
             Mail::to($vendor->email)->cc($cc)->send(new VendorCredentialsMail($vendor, $password));
         } catch (\Throwable $e) {
-            Log::error('Vendor credentials mail failed: ' . $e->getMessage());
-            return back()->with('error', 'The email could not be sent, so the password was not changed. Check the mail settings.');
+            $why = \App\Support\MailFailure::report('Vendor login details email', $e);
+            return back()->with('error', 'The email could not be sent, so the password was not changed. ' . $why);
         }
 
         $vendor->forceFill(['password' => Hash::make($password), 'credentials_sent_at' => now()])->save();
