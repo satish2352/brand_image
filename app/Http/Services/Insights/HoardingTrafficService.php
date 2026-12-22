@@ -185,15 +185,22 @@ class HoardingTrafficService
         return ApiControl::usedToday('tomtom_traffic');
     }
 
-    public function dailyLimit(): int
+    /** Our ceiling per calendar month (TomTom's free Traffic Flow plan is per month). */
+    public function monthlyLimit(): int
     {
-        return max(0, (int) config('services.tomtom.traffic_daily_limit', 2000));
+        return max(0, (int) config('services.tomtom.traffic_monthly_limit', 19000));
     }
 
-    /** Own daily limit, and never past the TomTom plan shared with TomTom Places. */
+    /** This month: used, limit, today's share and what may still go out today. */
+    public function share(): array
+    {
+        return ApiControl::monthShare('tomtom_traffic', $this->monthlyLimit());
+    }
+
+    /** What may still go out today: today's share of the month, never past the month's limit. */
     public function remainingToday(): int
     {
-        return max(0, min($this->dailyLimit() - $this->usedToday(), ApiControl::tomTomShared()['remaining']));
+        return $this->share()['remaining'];
     }
 
     private function log(int $mediaId, string $status, string $source, ?int $adminId, array $res = []): void

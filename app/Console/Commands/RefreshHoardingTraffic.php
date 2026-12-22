@@ -73,14 +73,15 @@ class RefreshHoardingTraffic extends Command
         }
         $due = $traffic->dueCount();
 
-        $this->line(sprintf('TomTom traffic: %d/%d requests used today, %d due, fetching up to %d.',
-            $traffic->usedToday(), $traffic->dailyLimit(), $due, max(0, $take)));
+        $share = $traffic->share();
+        $this->line(sprintf('TomTom traffic: %d/%d requests used this month, %d/%d of today\'s share, %d due, fetching up to %d.',
+            $share['used'], $share['limit'], $share['used_today'], $share['today'], $due, max(0, $take)));
 
         if ($this->option('dry-run') || $due === 0) {
             return self::SUCCESS;
         }
         if ($take <= 0) {
-            $this->warn('Daily limit or today\'s even share reached; the rest is fetched on a later run.');
+            $this->warn('Today\'s share of the monthly limit, or of the hoardings, is used; the rest is fetched on a later run.');
             return self::SUCCESS;
         }
 
