@@ -80,7 +80,7 @@ class ApiRequestManagerTest extends TestCase
     {
         return array_merge([
             'places_provider' => 'geoapify', 'geoapify_enabled' => true, 'tomtom_enabled' => true, 'tomtom_traffic_enabled' => true,
-            'geoapify_daily_limit' => 3000, 'tomtom_daily_limit' => 2000, 'tomtom_traffic_daily_limit' => 2000, 'tomtom_plan_daily_limit' => 2500,
+            'geoapify_daily_limit' => 3000, 'tomtom_monthly_limit' => 2400, 'tomtom_traffic_monthly_limit' => 19000,
             'places_auto' => true, 'traffic_auto' => true, 'fetch_on_view' => true, 'places_cache_days' => 8, 'traffic_refresh_days' => 8,
             'geoapify_places' => 60, 'spread_evenly' => true,
             'places_per_day' => 0, 'traffic_per_day' => 0,
@@ -205,16 +205,16 @@ class ApiRequestManagerTest extends TestCase
     public function test_admin_saves_switches_and_limits(): void
     {
         $this->asAdmin()->post(route('media.insights.usage.save'), [
-            'places_provider' => 'tomtom', 'geoapify_daily_limit' => 1200, 'tomtom_daily_limit' => 900,
-            'tomtom_traffic_daily_limit' => 300, 'tomtom_plan_daily_limit' => 1000, 'places_cache_days' => 30,
+            'places_provider' => 'tomtom', 'geoapify_daily_limit' => 1200, 'tomtom_monthly_limit' => 900,
+            'tomtom_traffic_monthly_limit' => 300, 'places_cache_days' => 30,
             'traffic_refresh_days' => 7, 'geoapify_places' => 40, 'spread_evenly' => '1', 'tomtom_enabled' => '1', 'places_auto' => '1',
             // geoapify_enabled, tomtom_traffic_enabled, traffic_auto, fetch_on_view unticked
         ])->assertRedirect(route('media.insights.usage'))->assertSessionHas('success');
 
         $s = ApiControl::settings();
         $this->assertSame('tomtom', $s['places_provider']);
-        $this->assertSame(300, $s['tomtom_traffic_daily_limit']);
-        $this->assertSame(1000, $s['tomtom_plan_daily_limit']);
+        $this->assertSame([900, 300], [$s['tomtom_monthly_limit'], $s['tomtom_traffic_monthly_limit']]);
+        $this->assertSame(300, config('services.tomtom.traffic_monthly_limit'));
         $this->assertSame(40, $s['geoapify_places']);
         $this->assertSame(40, config('services.geoapify.limit'));
         $this->assertTrue($s['spread_evenly']);
@@ -242,8 +242,8 @@ class ApiRequestManagerTest extends TestCase
         config(['services.tomtom.traffic_refresh_days' => 1]);
         $this->assertSame(ApiControl::activeHoardings(), ApiControl::perDay('traffic'));
 
-        $form = ['places_provider' => 'geoapify', 'geoapify_daily_limit' => 3000, 'tomtom_daily_limit' => 0,
-            'tomtom_traffic_daily_limit' => 2000, 'tomtom_plan_daily_limit' => 2500, 'places_cache_days' => 30,
+        $form = ['places_provider' => 'geoapify', 'geoapify_daily_limit' => 3000, 'tomtom_monthly_limit' => 0,
+            'tomtom_traffic_monthly_limit' => 19000, 'places_cache_days' => 30,
             'traffic_refresh_days' => 7, 'geoapify_places' => 20];
 
         // The page shows today's number in the box; saving it unchanged keeps it automatic.
@@ -305,19 +305,42 @@ class ApiRequestManagerTest extends TestCase
         $this->assertStringNotContainsString('test-key', (string) $log->error_message);
     }
 
-    public function test_shared_tomtom_plan_blocks_traffic(): void
+    public function test_tomtom_is_limited_per_month_and_spread_over_its_days(): void
     {
         Http::fake();
-        $used = ApiControl::usedToday('tomtom') + ApiControl::usedToday('tomtom_traffic');
-        ApiUsageLog::create(['provider' => 'tomtom', 'status' => ApiUsageLog::SUCCESS, 'credits_consumed' => 5, 'source' => 'scheduler', 'requested_at' => now()]);
-        ApiControl::save($this->defaults(['tomtom_plan_daily_limit' => $used + 5]));
+        $traffic = app(HoardingTrafficService::class);
+        $used = fn (int $n, string $service = 'tomtom_traffic') => ApiUsageLog::create(['provider' => $service, 'status' => ApiUsageLog::SUCCESS,
+            'credits_consumed' => $n, 'source' => 'scheduler', 'requested_at' => now()]);
 
-        $this->assertSame(0, ApiControl::tomTomShared()['remaining']);
-        $r = app(HoardingTrafficService::class)->fetchAndStore($this->media->id, 'scheduler');
-
-        $this->assertSame('limit', $r['status']);
+        // 1 February 2027 (28 days, nothing used yet): 19,000 a month gives 679 today.
+        $this->travelTo(\Carbon\Carbon::create(2027, 2, 1, 10));
+        $this->assertSame(['limit' => 19000, 'used' => 0, 'today' => 679, 'used_today' => 0, 'remaining' => 679], $traffic->share());
+        $used(679);
+        $this->assertSame(0, $traffic->remainingToday());
+        $this->assertSame('limit', $traffic->fetchAndStore($this->media->id, 'scheduler')['status']);
         Http::assertNothingSent();
         $this->assertDatabaseHas('api_usage_logs', ['provider' => 'tomtom_traffic', 'media_id' => $this->media->id, 'status' => ApiUsageLog::QUOTA_BLOCKED]);
+
+        // The next day starts with its own share; a quiet month leaves the rest to its last day, never more.
+        $this->travelTo(\Carbon\Carbon::create(2027, 2, 2, 10));
+        $this->assertSame(679, $traffic->remainingToday());               // (19,000 − 679) ÷ 27
+        $this->travelTo(\Carbon\Carbon::create(2027, 2, 28, 10));
+        $this->assertSame(18321, $traffic->remainingToday());
+        // A new month starts again from its full limit: 19,000 ÷ 31.
+        $this->travelTo(\Carbon\Carbon::create(2027, 3, 1, 10));
+        $this->assertSame(613, $traffic->remainingToday());
+
+        // TomTom Places has its own month (2,400 here), not shared with traffic.
+        config(['services.tomtom.monthly_request_limit' => 2400]);
+        $places = app(MediaInsightsService::class)->quota(app(\App\Http\Services\Insights\TomTomPlacesService::class));
+        $this->assertSame(['month', 2400, 78, 78], [$places['period'], $places['limit'], $places['today'], $places['remaining']]);   // 2,400 ÷ 31
+        $used(78, 'tomtom');
+        $this->assertSame(0, app(MediaInsightsService::class)->quota(app(\App\Http\Services\Insights\TomTomPlacesService::class))['remaining']);
+        $this->assertSame(613, $traffic->remainingToday());
+
+        // The page shows the month, and no daily TomTom limit is left in its form.
+        $this->asAdmin()->get(route('media.insights.usage'))->assertOk()->assertSee('requests this month')->assertSee('20,000 requests a month')
+            ->assertSee('name="tomtom_traffic_monthly_limit"', false)->assertDontSee('tomtom_traffic_daily_limit')->assertDontSee('TomTom plan today');
     }
 
     public function test_run_one_traffic_from_the_page(): void
@@ -354,22 +377,26 @@ class ApiRequestManagerTest extends TestCase
         $p = ApiControl::plan(7000, 8, 60, 'geoapify');
         $this->assertSame(875, $p['per_day']);
         $this->assertSame(2625, $p['geoapify_credits']);
-        $this->assertSame(875, $p['tomtom_requests']);
-        $this->assertTrue($p['geoapify_ok'] && $p['tomtom_ok']);
+        $this->assertTrue($p['geoapify_ok']);
+        // TomTom Traffic: 875 a day × 31 = 27,125 a month, over its free 20,000.
+        $this->assertSame([27125, 0], [$p['tomtom_requests'], $p['tomtom_places']]);
+        $this->assertFalse($p['tomtom_ok']);
+        $this->assertSame(11, $p['min_days']);                                  // 645 a day fit TomTom's month
+        $this->assertTrue(ApiControl::plan(7000, 11, 60, 'geoapify')['tomtom_ok']);
 
         // 10,000 every 8 days at 60 places is over Geoapify's 3,000 free credits...
         $p = ApiControl::plan(10000, 8, 60, 'geoapify');
         $this->assertSame(3750, $p['geoapify_credits']);
         $this->assertFalse($p['geoapify_ok']);
-        $this->assertSame(10, $p['min_days']);
+        $this->assertSame(16, $p['min_days']);                                  // TomTom's month: 645 a day
         // ...but fits with 40 places (2 credits).
         $this->assertTrue(ApiControl::plan(10000, 8, 40, 'geoapify')['geoapify_ok']);
 
-        // Places from TomTom: places + traffic share 2,500.
-        $p = ApiControl::plan(10000, 8, 60, 'tomtom');
-        $this->assertSame(2500, $p['tomtom_requests']);
+        // Places from TomTom: its own 2,500 a month, so only about 80 hoardings a day.
+        $p = ApiControl::plan(2000, 30, 60, 'tomtom');
+        $this->assertSame([67, 2077, 2077], [$p['per_day'], $p['tomtom_places'], $p['tomtom_requests']]);
         $this->assertTrue($p['tomtom_ok']);
-        $this->assertFalse(ApiControl::plan(10000, 7, 60, 'tomtom')['tomtom_ok']);
+        $this->assertFalse(ApiControl::plan(3000, 30, 60, 'tomtom')['tomtom_ok']);
     }
 
     public function test_entered_days_decide_the_hoardings_per_day(): void
@@ -391,7 +418,7 @@ class ApiRequestManagerTest extends TestCase
         // No Auto refresh days setting any more; the TomTom Places limit is hidden while places come from Geoapify.
         $this->asAdmin()->get(route('media.insights.usage'))->assertOk()
             ->assertDontSee('Auto refresh days')->assertDontSee('refresh at most every')
-            ->assertDontSee('for="tomtom_daily_limit"', false)->assertSee('name="tomtom_daily_limit"', false);
+            ->assertDontSee('for="tomtom_monthly_limit"', false)->assertSee('name="tomtom_monthly_limit"', false);
     }
 
     public function test_hourly_runs_spread_the_cycle_evenly(): void

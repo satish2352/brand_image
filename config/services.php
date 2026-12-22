@@ -129,8 +129,9 @@ return [
         // 7376 Important Tourist Attraction, 7367 Government Office, 9352 Company.
         'category_set'      => env('TOMTOM_CATEGORY_SET', '7372,7377,7321,7373,7332,9362,7376,7367,9352'),
         'language'          => env('TOMTOM_LANGUAGE', 'en-GB'),
-        // Our own ceiling per calendar day (free plan: 2,500 requests/day).
-        'daily_request_limit' => (int) env('TOMTOM_DAILY_REQUEST_LIMIT', 2000),
+        // Our own ceiling per calendar month (free plan: 2,500 Search API requests a month),
+        // spread over the days left in the month.
+        'monthly_request_limit' => (int) env('TOMTOM_MONTHLY_REQUEST_LIMIT', 2400),
         // Days a location's places are reused before a refresh may spend a request.
         'cache_days'        => (int) env('TOMTOM_CACHE_DAYS', 90),
         // Rounding for the shared location cache (3 dp ≈ 110 m).
@@ -145,9 +146,9 @@ return [
         'traffic_batch_size'   => (int) env('TOMTOM_BATCH_SIZE', 100),
         // Pause between two traffic requests, in milliseconds (one at a time).
         'traffic_request_delay_ms' => (int) env('TOMTOM_REQUEST_DELAY_MS', 250),
-        // Our own ceiling on traffic requests per calendar day. TomTom's free
-        // plan is 2,500 non-tile requests a day, shared with Search.
-        'traffic_daily_limit'  => (int) env('TOMTOM_TRAFFIC_DAILY_LIMIT', 2000),
+        // Our own ceiling on traffic requests per calendar month (free plan: 20,000
+        // Traffic Flow requests a month, apart from Search), spread over the days left.
+        'traffic_monthly_limit' => (int) env('TOMTOM_TRAFFIC_MONTHLY_LIMIT', 19000),
         // A failed hoarding is tried again after this many hours, not every run.
         'traffic_retry_hours'  => (int) env('TOMTOM_TRAFFIC_RETRY_HOURS', 24),
     ],
