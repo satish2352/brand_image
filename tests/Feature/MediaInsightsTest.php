@@ -464,7 +464,10 @@ class MediaInsightsTest extends TestCase
 
         $html = $this->withSession(['site_admin_id' => 1])
             ->getJson($this->url("/media-details/{$this->enc($id)}/insights"))->json('html');
-        $this->assertStringContainsString('Refresh Insights', $html);
+        // No refresh button or credits line on the website: refreshing is in API Request Manager.
+        $this->assertStringNotContainsString('Refresh Insights', $html);
+        $this->assertStringNotContainsString('credits used', $html);
+        $this->assertStringNotContainsString('This hoarding has no latitude/longitude', $html);   // it has one
         $this->assertStringNotContainsString('Powered by Geoapify', $html); // attribution line removed from the panel
         $this->assertStringContainsString('KTHM College', $html);
         $this->assertStringNotContainsString(self::GEO_KEY, $html);
