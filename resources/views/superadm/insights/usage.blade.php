@@ -418,17 +418,31 @@
                 <div class="am-card">
                     <div class="am-head">Run now</div>
                     <div class="am-body">
+                        @php
+                            // The last background batch of each kind: still going, or its result.
+                            $amRunState = function (?array $r) {
+                                if (!$r) return null;
+                                $at = fn ($t) => \Carbon\Carbon::parse($t)->format('d M, h:i A');
+                                return $r['running'] ?? false
+                                    ? ['busy', 'Running in the background: ' . number_format($r['count']) . ' hoardings, started ' . $at($r['started_at']) . '. Reload to see when it is done.']
+                                    : ['done', 'Last run (' . number_format($r['count']) . ', finished ' . $at($r['finished_at']) . '): ' . $r['result'] . '.'];
+                            };
+                        @endphp
                         <form method="POST" action="{{ route('media.insights.usage.run-places') }}" class="am-run">
                             @csrf
                             <div><strong style="font-size:14px">Places for due hoardings</strong><div class="am-muted" style="font-size:12px">{{ number_format(collect($cards)->firstWhere('key', $active)['due']) }} due · uses {{ ucfirst($active) }}</div></div>
-                            <div><label class="am-label" for="np">How many</label><input id="np" name="count" type="number" min="1" max="{{ $runMax }}" value="10" class="form-control"></div>
-                            <button class="btn am-btn" onclick="this.disabled=true;this.innerText='Running…';this.form.submit()">Run</button>
+                            <div><label class="am-label" for="np">How many</label><input id="np" name="count" type="number" min="1" max="{{ $runMax }}" value="50" class="form-control"></div>
+                            @php $amState = $amRunState($runNow['places']); @endphp
+                            <button class="btn am-btn" @disabled($amState && $amState[0] === 'busy') onclick="this.disabled=true;this.innerText='Starting…';this.form.submit()">{{ $amState && $amState[0] === 'busy' ? 'Running…' : 'Run' }}</button>
+                            @if ($amState)<div class="am-muted" style="grid-column:1 / -1;font-size:12px;{{ $amState[0] === 'busy' ? 'color:#1E40AF' : '' }}" role="status">{{ $amState[1] }}</div>@endif
                         </form>
                         <form method="POST" action="{{ route('media.insights.usage.run-traffic') }}" class="am-run">
                             @csrf
                             <div><strong style="font-size:14px">Traffic for due hoardings</strong><div class="am-muted" style="font-size:12px">{{ number_format($cards[2]['due']) }} due · TomTom Traffic</div></div>
-                            <div><label class="am-label" for="nt">How many</label><input id="nt" name="count" type="number" min="1" max="{{ $runMax }}" value="10" class="form-control"></div>
-                            <button class="btn am-btn" onclick="this.disabled=true;this.innerText='Running…';this.form.submit()">Run</button>
+                            <div><label class="am-label" for="nt">How many</label><input id="nt" name="count" type="number" min="1" max="{{ $runMax }}" value="50" class="form-control"></div>
+                            @php $amState = $amRunState($runNow['traffic']); @endphp
+                            <button class="btn am-btn" @disabled($amState && $amState[0] === 'busy') onclick="this.disabled=true;this.innerText='Starting…';this.form.submit()">{{ $amState && $amState[0] === 'busy' ? 'Running…' : 'Run' }}</button>
+                            @if ($amState)<div class="am-muted" style="grid-column:1 / -1;font-size:12px;{{ $amState[0] === 'busy' ? 'color:#1E40AF' : '' }}" role="status">{{ $amState[1] }}</div>@endif
                         </form>
                         <form method="POST" action="{{ route('media.insights.usage.run-one') }}" class="am-run" style="grid-template-columns:1fr 1fr auto">
                             @csrf
@@ -437,7 +451,7 @@
                                 <option value="both">Places and traffic</option><option value="places">Places only</option><option value="traffic">Traffic only</option></select></div>
                             <button class="btn am-btn" onclick="this.disabled=true;this.innerText='Running…';this.form.submit()">Run</button>
                         </form>
-                        <p class="am-muted mb-0 mt-2" style="font-size:12px">At most {{ $runMax }} hoardings per run. Limits and switches still apply, and a fresh saved result costs nothing.</p>
+                        <p class="am-muted mb-0 mt-2" style="font-size:12px">Up to {{ $runMax }} hoardings per run, fetched in the background. The daily and monthly limits and the switches still apply, so a run stops early when the free amount for today is used; a fresh saved result costs nothing.</p>
                     </div>
                 </div>
                 {{-- Coverage now shows in Today at a glance. --}}
