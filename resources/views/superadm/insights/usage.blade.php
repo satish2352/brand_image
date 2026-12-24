@@ -161,7 +161,7 @@
                     <div class="am-tile">
                         <h6><i class="mdi mdi-clock-outline" style="color:#0F766E"></i> Automatic updates</h6>
                         @if (!$hourlyWanted)
-                            <p>Switched off. No automatic runs: data is fetched only from <b>Run now</b> or an admin's <b>Refresh Insights</b>. The website shows stored data only.</p>
+                            <p>Switched off. No automatic runs: data is fetched only from <b>Run now</b>. The website shows stored data only.</p>
                         @elseif ($cronOk)
                             <p><b style="color:#166534">Server scheduler running</b> (checked {{ $beat->diffForHumans() }}).
                                 Places {{ strtolower($runLabel('places')) }}, traffic {{ strtolower($runLabel('traffic')) }}, {{ $anyTime ? 'any time of day' : 'between ' . $hourLabel($settings['run_from_hour']) . ' and ' . $hourLabel($settings['run_to_hour']) }}.

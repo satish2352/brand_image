@@ -59,7 +59,6 @@ class MediaInsightsController extends Controller
             'html' => view('insights.panel', [
                 'insights'      => $data,
                 'insightsAdmin' => $isAdmin,
-                'insightsQuota' => $isAdmin ? $this->insights->quota() : null,
                 'mediaId'       => $id,
             ])->render(),
         ]);

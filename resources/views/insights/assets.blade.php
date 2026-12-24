@@ -28,8 +28,6 @@
     .ins-muted { color: #64748B; }
     .ins-link { background: none; border: 0; color: #F97316; font-weight: 600; font-size: 13px; padding: 6px 0; }
     .ins-admin { background: #FFF7ED; border: 1px solid #FED7AA; border-radius: 10px; padding: 10px 14px; font-size: 13px; }
-    .ins-refresh-btn { background: #F97316; color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; font-weight: 600; font-size: 13px; }
-    .ins-refresh-btn:disabled { opacity: .6; cursor: wait; }
     .ins-attribution { font-size: 11px; text-align: right; margin-top: 10px; }
     .ins-attribution a { color: #64748B; }
     @media (max-width: 576px) { .ins-grid { grid-template-columns: 1fr; } }
@@ -67,39 +65,7 @@
             if (e.target.closest('#insightsShowAll')) {
                 box.querySelectorAll('.ins-more').forEach(tr => tr.classList.remove('d-none'));
                 e.target.closest('#insightsShowAll').remove();
-                return;
             }
-
-            const btn = e.target.closest('#insightsRefreshBtn');
-            if (!btn) return;
-
-            const msg = document.getElementById('insightsMsg');
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span> Refreshing…';
-            msg.className = 'mt-1';
-            msg.textContent = '';
-
-            fetch(btn.dataset.url, {
-                method: 'POST',
-                headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', 'Accept': 'application/json' }
-            })
-            .then(r => r.json().then(data => ({ status: r.status, data })))
-            .then(({ status, data }) => {
-                msg.textContent = data.message || (status === 429 ? 'Too many refreshes. Please wait a minute.' : 'Refresh failed.');
-                msg.className = 'mt-1 ' + (data.ok ? 'text-success' : 'text-danger');
-                if (data.ok) {
-                    setTimeout(load, 1200);
-                } else {
-                    btn.disabled = false;
-                    btn.innerHTML = '<i class="fas fa-sync-alt"></i> Refresh Insights';
-                }
-            })
-            .catch(() => {
-                msg.textContent = 'Could not reach the server. Please try again.';
-                msg.className = 'mt-1 text-danger';
-                btn.disabled = false;
-                btn.innerHTML = '<i class="fas fa-sync-alt"></i> Refresh Insights';
-            });
         });
 
         load();

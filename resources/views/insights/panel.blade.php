@@ -8,8 +8,8 @@
        estimated / incomplete  calculated from our data, labelled "Estimated"
        inferred / rule_based   derived by documented rules, labelled as such
        unavailable             no reliable source — shows "Not Available"
-     $insightsAdmin shows the Refresh button and budget line (admins only);
-     its click handler lives on the page, since injected scripts do not run. --}}
+     $insightsAdmin: admins also see why a hoarding has no insights (no map position).
+     Refreshing is in Super Admin → API Request Manager → Run now → One hoarding. --}}
 @php
     $p = $insights['points'];
     $places = $insights['places'];          // null = never fetched, [] = none found
@@ -43,31 +43,8 @@
     </div>
 </div>
 
-@if ($insightsAdmin)
-    <div class="ins-admin d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <div>
-            <strong>Admin:</strong>
-            @if ($insightsQuota && !$insightsQuota['configured'])
-                {{ ucfirst($insightsQuota['provider']) }} API key is not configured on the server.
-            @elseif ($insightsQuota)
-                {{ ucfirst($insightsQuota['provider']) }} credits used {{ $insightsQuota['period'] === 'day' ? 'today' : 'this month' }}:
-                {{ $insightsQuota['used'] }} / {{ $insightsQuota['limit'] }} ({{ $insightsQuota['remaining'] }} left).
-                @if ($insightsQuota['paused'])
-                    <span class="text-danger">Paused after the provider refused a request — saved data is shown.</span>
-                @elseif ($insightsQuota['remaining'] < $insightsQuota['max_cost'])
-                    <span class="text-danger">Limit reached — saved data is shown.</span>
-                @endif
-            @endif
-            @unless ($insights['has_location'])
-                <span class="text-danger">This media has no latitude/longitude.</span>
-            @endunless
-            <div id="insightsMsg" class="mt-1" role="status" aria-live="polite"></div>
-        </div>
-        <button type="button" class="ins-refresh-btn" id="insightsRefreshBtn"
-            data-url="{{ route('media.insights.refresh', base64_encode($mediaId)) }}">
-            <i class="fas fa-sync-alt"></i> Refresh Insights
-        </button>
-    </div>
+@if ($insightsAdmin && !$insights['has_location'])
+    <div class="ins-admin mb-3"><span class="text-danger">This hoarding has no latitude/longitude, so it gets no insights. Add its map position in Media Management.</span></div>
 @endif
 
 <div class="ins-grid">
