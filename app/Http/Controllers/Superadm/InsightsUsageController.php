@@ -12,6 +12,7 @@ use App\Models\ApiUsageLog;
 use App\Support\ApiControl;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -24,8 +25,8 @@ use Illuminate\Support\Facades\Log;
  */
 class InsightsUsageController extends Controller
 {
-    /** Most hoardings one "run now" press may send, so the page answers within a minute. */
-    private const RUN_MAX = 25;
+    /** Most hoardings one "Run now" press may fetch. It goes on in the background, so the page answers at once. */
+    private const RUN_MAX = 500;
 
     public function __construct(
         private MediaInsightsService $insights,
@@ -131,6 +132,7 @@ class InsightsUsageController extends Controller
                 'traffic'  => DB::table('hoarding_traffic_data')->whereNotNull('traffic_updated_at')->count(),
             ],
             'runMax'   => self::RUN_MAX,
+            'runNow'   => ['places' => Cache::get(self::runKey('places')), 'traffic' => Cache::get(self::runKey('traffic'))],
             'located'  => $located = ApiControl::activeHoardings(),
             'plan'     => [
                 'now'     => ApiControl::plan($located, $settings['traffic_refresh_days'], $settings['geoapify_places'], $settings['places_provider']),
@@ -226,11 +228,7 @@ class InsightsUsageController extends Controller
         }
 
         $districts->started($district);
-        app()->terminating(function () use ($districts, $district) {
-            ignore_user_abort(true);
-            set_time_limit(0);
-            $districts->fetchNow($district);
-        });
+        self::afterAnswer(fn () => $districts->fetchNow($district));
 
         return response()->json(['ok' => true]);
     }
@@ -240,7 +238,7 @@ class InsightsUsageController extends Controller
         return response()->json(['running' => $districts->running()]);
     }
 
-    /** Fetch nearby places for hoardings that are due, now (small batch, active provider). */
+    /** Fetch nearby places for hoardings that are due, now (active provider), in the background. */
     public function runPlaces(Request $request)
     {
         $n = (int) $request->validate(['count' => 'required|integer|min:1|max:' . self::RUN_MAX])['count'];
@@ -248,50 +246,107 @@ class InsightsUsageController extends Controller
         if (!$quota['enabled']) {
             return back()->with('error', ApiControl::SERVICES[$quota['provider']] . ' is turned off. Turn it on first.');
         }
-        set_time_limit(120);
 
         $ids = $this->insights->dueForRefresh(min($n, intdiv($quota['remaining'], max(1, $quota['max_cost']))));
         if (!$ids) {
             return back()->with('success', $quota['remaining'] < $quota['max_cost'] ? 'Today\'s limit is reached; nothing was sent.' : 'No hoarding is due for nearby places.');
         }
-        $tally = [];
-        foreach ($ids as $id) {
-            $r = $this->insights->refresh($id, session('user_id'), 'admin_batch');
-            $tally[$r['status']] = ($tally[$r['status']] ?? 0) + 1;
-            if (in_array($r['status'], [ApiUsageLog::QUOTA_BLOCKED, ApiUsageLog::QUOTA_EXCEEDED, ApiUsageLog::DISABLED], true)) {
-                break;
-            }
-        }
+        $adminId = session('user_id');
 
-        return back()->with('success', 'Nearby places: ' . $this->summary($tally) . '.');
+        return $this->inBackground('places', 'Nearby places', count($ids), function () use ($ids, $adminId) {
+            $tally = [];
+            foreach ($ids as $id) {
+                $r = $this->insights->refresh($id, $adminId, 'admin_batch');
+                $tally[$r['status']] = ($tally[$r['status']] ?? 0) + 1;
+                if (in_array($r['status'], [ApiUsageLog::QUOTA_BLOCKED, ApiUsageLog::QUOTA_EXCEEDED, ApiUsageLog::DISABLED], true)) {
+                    break;
+                }
+            }
+
+            return $this->summary($tally);
+        });
     }
 
-    /** Fetch TomTom traffic for hoardings that are due, now (small batch). */
+    /** Fetch TomTom traffic for hoardings that are due, now, in the background. */
     public function runTraffic(Request $request)
     {
         $n = (int) $request->validate(['count' => 'required|integer|min:1|max:' . self::RUN_MAX])['count'];
         if (!ApiControl::enabled('tomtom_traffic')) {
             return back()->with('error', 'TomTom Traffic is turned off. Turn it on first.');
         }
-        set_time_limit(120);
 
         $ids = $this->traffic->dueQuery()->orderByDesc('m.id')->limit(min($n, $this->traffic->remainingToday()))->pluck('m.id');
         if ($ids->isEmpty()) {
             return back()->with('success', $this->traffic->remainingToday() <= 0 ? 'Today\'s share of the monthly limit is used; nothing was sent.' : 'No hoarding is due for traffic.');
         }
-        $tally = [];
-        foreach ($ids as $i => $id) {
-            if ($i) {
-                usleep($this->traffic->requestDelayMs() * 1000);
-            }
-            $r = $this->traffic->fetchAndStore((int) $id, 'admin_batch', session('user_id'));
-            $tally[$r['status']] = ($tally[$r['status']] ?? 0) + 1;
-            if (in_array($r['status'], ['disabled', 'limit'], true) || $r['http_status'] === 429) {
-                break;
-            }
-        }
+        $adminId = session('user_id');
 
-        return back()->with('success', 'Traffic: ' . $this->summary($tally) . '.');
+        return $this->inBackground('traffic', 'Traffic', $ids->count(), function () use ($ids, $adminId) {
+            $tally = [];
+            foreach ($ids as $i => $id) {
+                if ($i) {
+                    usleep($this->traffic->requestDelayMs() * 1000);
+                }
+                $r = $this->traffic->fetchAndStore((int) $id, 'admin_batch', $adminId);
+                $tally[$r['status']] = ($tally[$r['status']] ?? 0) + 1;
+                if (in_array($r['status'], ['disabled', 'limit'], true) || $r['http_status'] === 429) {
+                    break;
+                }
+            }
+
+            return $this->summary($tally);
+        });
+    }
+
+    /**
+     * Run a "Run now" batch after the answer is sent, so hundreds of hoardings do not time
+     * the page out. One batch of each kind at a time; its result is shown under Run now.
+     */
+    private function inBackground(string $kind, string $label, int $count, \Closure $work)
+    {
+        $key = self::runKey($kind);
+        $now = Cache::get($key);
+        if (($now['running'] ?? false) && now()->lt(Carbon::parse($now['started_at'])->addHour())) {
+            return back()->with('error', "{$label}: the last Run now is still going. Wait for it to finish; its result shows under Run now.");
+        }
+        Cache::put($key, ['running' => true, 'count' => $count, 'started_at' => now()->toIso8601String()], now()->addDay());
+
+        self::afterAnswer(function () use ($key, $count, $work) {
+            try {
+                $result = $work();
+            } catch (\Throwable $e) {
+                report($e);
+                $result = 'stopped by an unexpected error; see the application log';
+            }
+            Cache::put($key, ['running' => false, 'count' => $count, 'finished_at' => now()->toIso8601String(), 'result' => $result], now()->addDays(7));
+        });
+
+        return back()->with('success', "{$label}: started for " . number_format($count) . ' ' . \Illuminate\Support\Str::plural('hoarding', $count)
+            . ' in the background. Reload the page in a minute or two: the result shows under Run now, and each request in the Request log.');
+    }
+
+    /**
+     * Do $work once, after the answer has gone to the browser, however long it takes.
+     * Terminating callbacks stay registered, so the flag stops a later request handled
+     * by the same process (tests, long-running workers) from running it again.
+     */
+    private static function afterAnswer(\Closure $work): void
+    {
+        $done = false;
+        app()->terminating(function () use (&$done, $work) {
+            if ($done) {
+                return;
+            }
+            $done = true;
+            ignore_user_abort(true);
+            set_time_limit(0);
+            $work();
+        });
+    }
+
+    private static function runKey(string $kind): string
+    {
+        return 'insights:run-now:' . $kind;
     }
 
     /** Refresh one hoarding (by code or id): nearby places and traffic. */

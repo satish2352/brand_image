@@ -360,6 +360,33 @@ class ApiRequestManagerTest extends TestCase
             ->assertSessionHas('error');
     }
 
+    public function test_run_now_fetches_up_to_500_in_the_background(): void
+    {
+        $this->fakeTomTom();
+        $page = route('media.insights.usage');
+        $run = fn (int $n) => $this->asAdmin()->from($page)->post(route('media.insights.usage.run-traffic'), ['count' => $n]);
+        $state = fn () => \Illuminate\Support\Facades\Cache::get('insights:run-now:traffic');
+        $before = ApiUsageLog::where('source', 'admin_batch')->count();
+
+        // The page answers at once; the batch runs after the answer and leaves its result.
+        $run(3)->assertRedirect($page)->assertSessionHas('success', fn ($m) => str_contains($m, 'Traffic: started for 3 hoardings in the background'));
+        Http::assertSentCount(3);
+        $this->assertSame(3, ApiUsageLog::where('source', 'admin_batch')->count() - $before);
+        $this->assertSame([false, 3, '3 updated'], [$state()['running'], $state()['count'], $state()['result']]);
+        $this->asAdmin()->get($page)->assertOk()->assertSee('Last run (3, finished')->assertSee('3 updated');
+
+        // One batch at a time: a second press while one runs is refused and sends nothing.
+        \Illuminate\Support\Facades\Cache::put('insights:run-now:traffic', ['running' => true, 'count' => 200, 'started_at' => now()->toIso8601String()], 600);
+        $run(5)->assertSessionHas('error', fn ($m) => str_contains($m, 'still going'));
+        Http::assertSentCount(3);
+        $this->asAdmin()->get($page)->assertSee('Running in the background: 200 hoardings');
+
+        // Up to 500 a press.
+        \Illuminate\Support\Facades\Cache::forget('insights:run-now:traffic');
+        $run(501)->assertSessionHasErrors('count');
+        $this->asAdmin()->get($page)->assertSee('max="500"', false);
+    }
+
     public function test_run_traffic_refuses_when_switched_off(): void
     {
         Http::fake();
